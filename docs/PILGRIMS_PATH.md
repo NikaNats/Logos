@@ -65,10 +65,22 @@ chant (i < n) {
 Use `discern` for boolean decision logic.
 
 ```logos
-discern ((x > 0) is Verily) {
+discern (x > 0) {
     proclaim "positive";
+} otherwise discern (x is 0) {
+    proclaim "zero";
 } otherwise {
-    proclaim "non-positive";
+    proclaim "negative";
+} amen
+```
+
+`otherwise` is optional, and a chain of `otherwise discern` branches shares one closing
+`amen`. Combine conditions with `and`, `or` and `not`; they take only `Bool` operands and
+short-circuit, so a guard protects the test after it:
+
+```logos
+discern (measure(xs) > 0 and xs[0] is "first") {
+    proclaim "starts right";
 } amen
 ```
 
@@ -84,7 +96,7 @@ contemplate (command) {
 
 Practical rule:
 
-- Prefer `discern` for one-or-two branch boolean flow.
+- Prefer `discern` for boolean flow, including `otherwise discern` chains of conditions.
 - Prefer `contemplate` when branching on a single value with many cases.
 - Put `aspect _` last as a default catch-all.
 
@@ -253,9 +265,10 @@ Alias import:
 ```logos
 tradition "math.lg" as Math;
 proclaim Math.value;
+proclaim Math.square(4);
 ```
 
-- Exports are namespaced under alias.
+- Exports are namespaced under alias; call exported mysteries as `Alias.name(args)`.
 - Better for large programs and collision prevention.
 
 Recommended default for multi-file projects: alias imports.

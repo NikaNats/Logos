@@ -24,8 +24,10 @@ proclaim paisios.name + " prayed " + (transfigure total into Text) + " times.";
 
 discern (is_even(total)) {
     proclaim "An even rule.";
-} otherwise {
+} otherwise discern (total > 1 and not (total is 9)) {
     proclaim "An odd rule.";
+} otherwise {
+    proclaim "A single prayer.";
 } amen
 
 vigil {
@@ -58,14 +60,15 @@ logos                 # interactive REPL (type `exit` to leave)
 |---|---|
 | `inscribe x: HolyInt = 1;` / `amend x = 2;` | declare / reassign |
 | `proclaim expr;` / `supplicate "prompt"` | print / read input |
-| `discern (c) { } otherwise { } amen` | if / else |
+| `discern (c) { } otherwise discern (d) { } otherwise { } amen` | if / else if / else (`otherwise` optional) |
+| `a and b`, `a or b`, `not a` | logic (Bool only, short-circuit) |
 | `chant c { } amen` | while |
 | `contemplate (x) { aspect 1: …; aspect _: …; } amen` | match |
 | `mystery f(a: Text) -> Bool { offer …; } amen` | function / return |
 | `icon Name { field: Type; } amen`, `write Name { field = … }` | struct type / instance |
 | `vigil { } confess err { } amen` | try / catch |
 | `transfigure x into Text` | cast |
-| `tradition "file.lg";` / `tradition "std:genesis" as g;` | import |
+| `tradition "file.lg";` / `tradition "std:numeri" as Numeri;` then `Numeri.max(1, 2)` | import |
 | `is`, `is not`, `Verily`, `Nay` | equality, booleans |
 
 Types: `HolyInt`, `HolyFloat`, `Text`, `Bool`, `Procession` (list), and your icons. Annotations are optional and enforced at runtime. Tail calls (`offer f(…);`) don't grow the stack.

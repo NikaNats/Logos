@@ -59,6 +59,8 @@ const KEYWORD_LIST = [
   "icon",
   "is",
   "not",
+  "and",
+  "or",
   "Verily",
   "Nay",
 ];
@@ -383,8 +385,9 @@ export function inferType(expression: string): string | null {
     }
   }
 
-  // Only a comparison at the top level makes the whole expression Bool.
-  if (/\bis\b|<=|>=|<|>/.test(outer)) {
+  // Only a comparison or logical operator at the top level makes the whole expression Bool
+  // (`and`/`or`/`not` accept and yield only Bool).
+  if (/\bis\b|\band\b|\bor\b|^not\b|<=|>=|<|>/.test(outer)) {
     return "Bool";
   }
 

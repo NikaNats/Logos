@@ -164,6 +164,19 @@ suite("computeInlayHints / inferType", () => {
     assert.strictEqual(inferType("a is b"), "Bool");
   });
 
+  test("logical operators make the whole expression Bool", () => {
+    assert.strictEqual(inferType("Verily and Nay"), "Bool");
+    assert.strictEqual(inferType("a or b"), "Bool");
+    assert.strictEqual(inferType("not ready"), "Bool");
+    assert.strictEqual(inferType('"salt and light" + x'), null);
+    assert.strictEqual(inferType("choose(a and b, 1, 2)"), null);
+    assert.strictEqual(inferType("notice + 1"), null);
+    assert.match(
+      computeDiagnostics("inscribe n: HolyInt = a and b;")[0]?.message ?? "",
+      /declared HolyInt but assigned Bool/
+    );
+  });
+
   test("indexing or combining processions is not itself a Procession", () => {
     assert.strictEqual(inferType("[1][0]"), null);
     assert.strictEqual(inferType("[1] + [2]"), null);

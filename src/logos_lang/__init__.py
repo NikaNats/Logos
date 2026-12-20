@@ -1,7 +1,7 @@
 from .bytecode import BytecodeCompiler, BytecodeProgram, BytecodeUnsupported, BytecodeVM
 from .exceptions import LogosError, LogosExit, SecurityError
 from .ffi import FFIManager
-from .grammar import LOGOS_GRAMMAR, create_parser
+from .grammar import LOGOS_GRAMMAR, LogosSyntaxError, create_parser, parse_source
 from .interfaces import ConsoleIO, IOHandler
 from .interpreter import LogosInterpreter
 from .models import (
@@ -22,6 +22,8 @@ from .wasi import WasiArtifact, WasiExecutionBridge
 __all__ = [
     "LOGOS_GRAMMAR",
     "create_parser",
+    "parse_source",
+    "LogosSyntaxError",
     "BytecodeUnsupported",
     "BytecodeProgram",
     "BytecodeCompiler",

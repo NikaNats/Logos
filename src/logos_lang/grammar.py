@@ -1,4 +1,10 @@
-from lark import Lark
+from functools import lru_cache
+from typing import Any
+
+from lark import Lark, Tree
+from lark.exceptions import UnexpectedCharacters, UnexpectedEOF, UnexpectedInput, UnexpectedToken
+
+from .exceptions import LogosError
 
 LOGOS_GRAMMAR = r"""
     start: statement*
@@ -10,7 +16,7 @@ LOGOS_GRAMMAR = r"""
              | "apocrypha" STRING "mystery" NAME "(" params? ")" ("->" NAME)? ";" -> apocrypha
              | "tradition" STRING ("as" NAME)? ";"                  -> tradition
              | "chant" expr block "amen"                             -> chant
-             | "discern" "(" expr ")" block "otherwise" block "amen" -> discernment
+             | "discern" "(" expr ")" block [otherwise_clause] "amen" -> discernment
              | "vigil" block "confess" NAME block "amen"             -> vigil
              | "mystery" NAME "(" params? ")" ("->" NAME)? block "amen" -> mystery_def
              | "icon" NAME "{" field_decl* "}" "amen"                -> icon_def
@@ -21,6 +27,11 @@ LOGOS_GRAMMAR = r"""
 
     block: "{" statement* "}"                                        -> block
 
+    // `otherwise discern (...) { }` chains without nesting another `amen`.
+    ?otherwise_clause: "otherwise" block
+                     | "otherwise" discern_chain
+    discern_chain: "discern" "(" expr ")" block [otherwise_clause]  -> discernment
+
     field_decl: NAME ":" NAME ";"
     params: param ("," param)*
     param: NAME (":" NAME)?
@@ -29,7 +40,16 @@ LOGOS_GRAMMAR = r"""
     ?case_body: block | statement
     ?pattern: "_" -> wildcard | expr
 
-    ?expr: equality
+    ?expr: disjunction
+
+    // Logical operators bind looser than equality and short-circuit.
+    ?disjunction: conjunction
+                | disjunction "or" conjunction        -> or_op
+    ?conjunction: negation
+                | conjunction "and" negation          -> and_op
+    ?negation: equality
+             | "not" negation                         -> not_op
+
     ?equality: comparison
              | equality "is" comparison               -> eq
              | equality "is" "not" comparison         -> ne
@@ -54,12 +74,15 @@ LOGOS_GRAMMAR = r"""
           | "transfigure" expr "into" NAME     -> transfigure
           | "supplicate" expr                  -> supplicate
 
+    // Calls are postfix like attribute and index access, so they chain:
+    // `Psalms.upper(name)[0]`, `make_monk().name`.
     ?call: access
-         | NAME "(" args? ")" -> call
 
     ?access: atom
-            | access "." NAME        -> get_attr
-            | access "[" expr "]"    -> get_item
+            | NAME "(" args? ")"                -> call
+            | access "." NAME "(" args? ")"     -> method_call
+            | access "." NAME                   -> get_attr
+            | access "[" expr "]"               -> get_item
 
     ?mutable: NAME                  -> mut_var
              | mutable "." NAME      -> mut_attr
@@ -95,3 +118,104 @@ def create_parser(start: str = "start") -> Lark:
     ``propagate_positions`` is required so runtime errors can report line/column.
     """
     return Lark(LOGOS_GRAMMAR, parser="lalr", start=start, propagate_positions=True)
+
+
+class LogosSyntaxError(LogosError):
+    """A program that the grammar rejects, reported at the offending line and column."""
+
+
+# Terminals Lark names after their shape rather than their text.
+_TERMINAL_LABELS = {
+    "NAME": "a name",
+    "NUMBER": "a number",
+    "STRING": "a string",
+    "$END": "end of file",
+}
+_MAX_EXPECTED_SHOWN = 8
+
+
+@lru_cache(maxsize=None)
+def _cached_parser(start: str) -> Lark:
+    return create_parser(start)
+
+
+def _describe_terminal(parser: Lark, name: str) -> str:
+    if name in _TERMINAL_LABELS:
+        return _TERMINAL_LABELS[name]
+    try:
+        pattern = parser.get_terminal(name).pattern
+    except KeyError:
+        return name
+    if pattern.type == "str":
+        return f"'{pattern.value}'"
+    return name.lower()
+
+
+# Structural tokens are the usual culprits, so they are listed first.
+_PRIORITY_LABELS = ("';'", "'}'", "'amen'", "')'", "']'")
+
+
+def _label_order(label: str) -> tuple[int, str]:
+    if label in _PRIORITY_LABELS:
+        return (_PRIORITY_LABELS.index(label), label)
+    return (len(_PRIORITY_LABELS), label)
+
+
+def _describe_expected(parser: Lark, names: Any) -> str:
+    labels = sorted({_describe_terminal(parser, str(n)) for n in names or ()}, key=_label_order)
+    if not labels:
+        return ""
+    shown = labels[:_MAX_EXPECTED_SHOWN]
+    more = len(labels) - len(shown)
+    tail = f" (and {more} more)" if more > 0 else ""
+    return f"; expected {', '.join(shown)}{tail}"
+
+
+def _syntax_error(parser: Lark, err: UnexpectedInput, source_file: str | None) -> LogosSyntaxError:
+    line = getattr(err, "line", None)
+    column = getattr(err, "column", None)
+    if isinstance(err, UnexpectedEOF):
+        message = "Syntax Heresy: unexpected end of file" + _describe_expected(
+            parser, err.expected
+        )
+        line = column = None
+    elif isinstance(err, UnexpectedToken):
+        token = err.token
+        if token.type == "$END":
+            found = "end of file"
+        else:
+            found = f"'{token}'"
+        expected = err.accepts or err.expected
+        message = f"Syntax Heresy: unexpected {found}" + _describe_expected(parser, expected)
+        previous = (err.token_history or [None])[-1]
+        prev_line = getattr(previous, "end_line", None)
+        if (
+            "SEMICOLON" in expected
+            and isinstance(prev_line, int)
+            and isinstance(token.line, int)
+            and token.line > prev_line
+        ):
+            message = (
+                f"Syntax Heresy: missing ';' at the end of line {prev_line} "
+                f"(found {found} on line {token.line})"
+            )
+    elif isinstance(err, UnexpectedCharacters):
+        message = f"Syntax Heresy: unexpected character '{err.char}'" + _describe_expected(
+            parser, err.allowed
+        )
+    else:  # pragma: no cover - Lark has no other UnexpectedInput subclasses today
+        message = f"Syntax Heresy: {err}"
+    if isinstance(line, int) and line < 0:
+        line = column = None
+    return LogosSyntaxError(
+        message, category="SyntaxError", line=line, column=column, source_file=source_file
+    )
+
+
+def parse_source(source: str, start: str = "start", source_file: str | None = None) -> Tree[Any]:
+    """Parse Logos source, turning Lark's errors into a located ``LogosSyntaxError``."""
+    parser = _cached_parser(start)
+    try:
+        return parser.parse(source)
+    except UnexpectedInput as err:
+        raise _syntax_error(parser, err, source_file) from None

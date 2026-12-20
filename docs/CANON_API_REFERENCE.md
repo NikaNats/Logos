@@ -616,11 +616,14 @@ Contract:
 
 ## 6. Legacy Canon Bundle (`std:canon`)
 
-`std:canon` provides an older composite helper set (typed mysteries such as `pow`, `equals`, `ask_int`, logical helpers). It remains useful for compatibility, but for explicit domain APIs prefer:
+`std:canon` provides an older composite helper set (typed mysteries such as `pow`, `equals`, `ask_int`). It remains useful for compatibility, but for explicit domain APIs prefer:
 
 - `std:numeri` for numeric helpers
 - `std:psalms` for text/sequence helpers
 - `std:genesis` for system and I/O wrappers
+
+The former logical helpers `and`, `or` and `not` were removed: those words are now
+language operators (`a and b`, `a or b`, `not a`), which also short-circuit.
 
 ## 7. Error and Vigil Interoperability Notes
 

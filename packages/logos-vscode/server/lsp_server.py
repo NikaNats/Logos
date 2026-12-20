@@ -53,7 +53,7 @@ except ImportError:
         sys.path.append(str(SRC_DIR))
 
 try:
-    from logos_lang import LOGOS_GRAMMAR, TypeCanon
+    from logos_lang import LOGOS_GRAMMAR, LogosSyntaxError, TypeCanon, parse_source
 except ImportError:
     _fatal(
         "LOGOS Iconostasis: Could not import 'logos_lang'. "
@@ -266,6 +266,20 @@ def _infer_expr_type(
             )
         return t
 
+    if rule in ("and_op", "or_op", "not_op"):
+        operator = rule.removesuffix("_op")
+        for operand in expr.children:
+            t = _infer_expr_type(operand, lookup_var_type, func_sigs, diags)
+            if t and t not in TypeCanon.BOOL:
+                diags.append(
+                    _diag_from_node(
+                        expr,
+                        f"Type mismatch: '{operator}' expects Bool, got {t}.",
+                        DiagnosticSeverity.Error,
+                    )
+                )
+        return "Bool"
+
     if rule == "call":
         fname = str(expr.children[0])
         args = (
@@ -424,8 +438,12 @@ def validate(ls: LanguageServer, uri: str) -> None:
         source = getattr(doc, "text", "")
 
     try:
-        tree = get_parser().parse(source)
+        tree = parse_source(str(source))
         diags = _typecheck(tree)
+    except LogosSyntaxError as e:
+        line = (e.line or 1) - 1
+        col = (e.column or 1) - 1
+        diags = [_make_diag(line, col, e.message)]
     except Exception as e:
         line = getattr(e, "line", 1) - 1
         col = getattr(e, "column", 1) - 1

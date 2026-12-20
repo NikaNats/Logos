@@ -11,6 +11,16 @@ This document maps production-hardening test domains to concrete suites in this 
   - Type coercion matrix over `TypeCanon.resolve_binary_op` for numeric/text/bool combinations.
   - Runtime invalid-coercion path asserted to emit `LogosError`.
 
+### 1.1) Control flow, logic, member calls and syntax errors
+
+- File: `tests/test_control_flow_and_logic_dogma.py`
+- Coverage:
+  - `and`/`or`/`not` truth tables, precedence, short-circuiting and Bool-only operands on
+    the visitor and `vm-strict` (proving the VM lowering), plus static-analysis typing.
+  - `otherwise discern` chains and optional `otherwise`, under both engines.
+  - Alias member calls (`Numeri.max(...)`), call chaining and member-call error paths.
+  - `parse_source` syntax errors: location, readable expectations, missing-`;` hint.
+
 ## 2) AST-Aware Property-Based Testing
 
 - File: `tests/fuzz/test_fuzz_parser.py`

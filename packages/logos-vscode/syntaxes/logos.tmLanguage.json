@@ -56,7 +56,7 @@
                 },
                 {
                     "name": "keyword.operator.word.logos",
-                    "match": "\\b(is|not)\\b"
+                    "match": "\\b(is|not|and|or)\\b"
                 }
             ]
         },

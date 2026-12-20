@@ -39,11 +39,14 @@ def _expr_strategy():
         lambda child: strategies.one_of(
             strategies.tuples(
                 child,
-                strategies.sampled_from(["+", "-", "*", "/", "is", "<", ">", "<=", ">="]),
+                strategies.sampled_from(
+                    ["+", "-", "*", "/", "is", "<", ">", "<=", ">=", "and", "or"]
+                ),
                 child,
             ).map(lambda t: f"({t[0]} {t[1]} {t[2]})"),
             child.map(lambda e: f"transfigure {e} into HolyFloat"),
             child.map(lambda e: f"-({e})"),
+            child.map(lambda e: f"not ({e})"),
             child.map(lambda e: f"[{e}]"),
         ),
         max_leaves=20,
@@ -104,9 +107,17 @@ def _scoped_program_strategy():
             strategies.sampled_from(["Verily", "Nay"]),
             strategies.tuples(exprs, exprs).map(lambda t: f"{t[0]} < {t[1]}"),
         )
-        return strategies.tuples(condition, body, body).map(
+        full = strategies.tuples(condition, body, body).map(
             lambda t: f"discern ({t[0]}) {{ {t[1]} }} otherwise {{ {t[2]} }} amen"
         )
+        bare = strategies.tuples(condition, body).map(
+            lambda t: f"discern ({t[0]}) {{ {t[1]} }} amen"
+        )
+        chained = strategies.tuples(condition, body, condition, body, body).map(
+            lambda t: f"discern ({t[0]}) {{ {t[1]} }} otherwise discern ({t[2]}) {{ {t[3]} }}"
+            f" otherwise {{ {t[4]} }} amen"
+        )
+        return strategies.one_of(full, bare, chained)
 
     statements = strategies.recursive(flat, nest, max_leaves=12)
     # Declare every identifier first so programs get past name lookup into the

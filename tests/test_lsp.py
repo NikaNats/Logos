@@ -81,6 +81,25 @@ class LspTests(unittest.TestCase):
         diags = self.lsp._typecheck(tree)
         self.assertTrue(any("Unreachable code" in d.message for d in diags))
 
+    def test_lsp_reports_non_bool_logical_operand(self) -> None:
+        src = "inscribe ok: Bool = 1 and Verily;"
+        diags = self.lsp._typecheck(self.parser.parse(src))
+        self.assertTrue(any("'and' expects Bool, got HolyInt" in d.message for d in diags))
+
+    def test_lsp_accepts_well_typed_logic_and_else_if(self) -> None:
+        src = (
+            "inscribe a: Bool = not Nay or Verily;\n"
+            "discern (a) { silence; } otherwise discern (Nay) { silence; } amen\n"
+        )
+        self.assertEqual(self.lsp._typecheck(self.parser.parse(src)), [])
+
+    def test_lsp_syntax_error_uses_readable_message(self) -> None:
+        server = _LS("inscribe a = 1\nproclaim a;\n")
+        self.lsp.validate(server, "file:///prog.lg")
+        (diag,) = server.published["file:///prog.lg"]
+        self.assertIn("missing ';' at the end of line 1", diag.message)
+        self.assertEqual(diag.range.start.line, 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

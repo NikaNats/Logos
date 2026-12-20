@@ -140,7 +140,10 @@ class StaticTypeAnalyzer:
         if rule == "string":
             return "Text"
 
-        if rule in {"verily", "nay", "eq", "ne", "lt", "gt", "le", "ge"}:
+        # Logical operators either yield a Bool or raise, so "Bool" is sound for them.
+        if rule in {
+            "verily", "nay", "eq", "ne", "lt", "gt", "le", "ge", "and_op", "or_op", "not_op"
+        }:
             return "Bool"
 
         if rule == "procession":
