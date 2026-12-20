@@ -10,3 +10,4 @@
 - [x] T008 Readable function `repr`; TS inlay type for anonymous mysteries
 - [x] T009 Docs: spec §7.1 and EBNF, idioms guide, README, testing map
 - [x] T010 Gates: full suite, ruff, mypy, smoke, examples/programs output unchanged, extension unit tests
+- [x] T011 Code review follow-ups: opaque function values, identity equality, parameter type frames, builtins across modules, foreign-owned functions in module exports

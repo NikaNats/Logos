@@ -375,6 +375,9 @@ Function values:
 - Any expression whose value is a function can be called: `adder(10)(5)`, `fns[0]()`.
 - Calling a non-function value is a runtime error naming its type. Host methods read off
   values (`xs.append`) are never callable.
+- Function values are opaque (no readable attributes) and compare equal only to themselves.
+- Parameters shadow outer bindings and their declared types; a typed parameter keeps its
+  declared type for `amend` inside the body.
 
 Declaration rule (inscribe):
 

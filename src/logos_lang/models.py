@@ -87,7 +87,9 @@ class SecurityContext:
         )
 
 
-@dataclass(frozen=True, repr=False)
+# eq=False: function values are equal only to themselves (`f is f`), never to another
+# closure built from the same source with different captured state.
+@dataclass(frozen=True, repr=False, eq=False)
 class UserFunction:
     name: str
     params: List[str]
@@ -96,13 +98,13 @@ class UserFunction:
     return_type: Optional[str] = None
     # Lexical environment captured where the mystery was defined: the enclosing local
     # frames (shared, not copied, so closures see later writes) and their declared types.
-    # Globals are not captured; they are always visible. Excluded from eq/repr because a
+    # Globals are not captured; they are always visible. Excluded from repr because a
     # frame can contain the function itself.
-    closure_frames: List[Dict[str, Any]] = field(default_factory=list, compare=False, repr=False)
-    closure_types: List[Dict[str, str]] = field(default_factory=list, compare=False, repr=False)
+    closure_frames: List[Dict[str, Any]] = field(default_factory=list, repr=False)
+    closure_types: List[Dict[str, str]] = field(default_factory=list, repr=False)
     # The interpreter whose globals the body sees (a module's own, for module functions
     # and closures created inside a module). None means "whoever calls it".
-    owner: Optional["LogosInterpreter"] = field(default=None, compare=False, repr=False)
+    owner: Optional["LogosInterpreter"] = field(default=None, repr=False)
 
     def __repr__(self) -> str:
         return f"<mystery {self.name}>"

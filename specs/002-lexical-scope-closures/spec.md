@@ -52,6 +52,13 @@ function values that keep their environment.
 - Host methods read off values are not callable, by name or by expression (security fix,
   separate commit; fixture `tests/fixtures/security/host_method_call.lg`).
 - Function values print as `<mystery name>` / `<mystery anonymous>` instead of a dataclass dump.
+- Function values are opaque: `f.closure_frames`, `f.owner`, `f.body` are forbidden
+  (fixture `tests/fixtures/security/closure_internals.lg`).
+- Function equality is identity: two closures from the same source are not equal.
+- Parameters shadow outer names *and their declared types*; typed parameters are enforced on
+  `amend`.
+- Stdlib builtins stay callable when passed into or out of modules; a main-program callback
+  stored in a module global keeps the main program's globals.
 
 ## Requirements *(mandatory)*
 

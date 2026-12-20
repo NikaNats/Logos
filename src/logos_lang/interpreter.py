@@ -2,6 +2,7 @@ import ctypes
 import os
 import re
 import sys
+import weakref
 from typing import Any, Dict, List, Optional
 
 from lark import Tree
@@ -31,6 +32,20 @@ WILDCARD_SENTINEL = object()
 # Type-frame marker for a local that shadows an outer binding without declaring a type.
 _UNTYPED = ""
 
+# Builtins registered by any interpreter (module interpreters have their own StdLib, so their
+# builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
+_HOST_BUILTINS: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def _is_host_builtin(value: Any) -> bool:
+    """True only for registered stdlib builtins, never for host methods read off values."""
+    if not callable(value):
+        return False
+    try:
+        return value in _HOST_BUILTINS
+    except TypeError:  # unhashable or not weak-referenceable, e.g. `xs.append`
+        return False
+
 
 class LogosInterpreter(Interpreter[Any, Any]):
     def __init__(
@@ -54,8 +69,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
         self.stdlib.register_into(self.scope)
         self._builtin_snapshot: Dict[str, Any] = dict(self.scope.globals)
-        # The snapshot keeps these objects alive, so their ids stay unique.
-        self._host_builtin_ids = {id(v) for v in self._builtin_snapshot.values() if callable(v)}
+        for value in self._builtin_snapshot.values():
+            if callable(value):
+                _HOST_BUILTINS.add(value)
         self._recursion_depth = 0
         self._max_recursion = int(os.environ.get("LOGOS_MAX_RECURSION", "1000"))
         self._current_file = os.path.join(self.base_path, "__main__.lg")
@@ -383,9 +399,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
     def call_value(self, tree: Any) -> Any:
         """``expr(args)``: call the function an expression evaluates to, e.g. ``make()(2)``."""
         spirit = self.visit(tree.children[0])
-        if not isinstance(spirit, (UserFunction, ModuleFunction, ForeignFunction)) and not (
-            callable(spirit) and id(spirit) in self._host_builtin_ids
-        ):
+        if not isinstance(
+            spirit, (UserFunction, ModuleFunction, ForeignFunction)
+        ) and not _is_host_builtin(spirit):
             actual = TypeCanon.get_type_of_value(spirit)
             raise LogosError(f"Anathema: a {actual} value is not callable.")
         args_node = tree.children[1] if len(tree.children) > 1 else None
@@ -423,7 +439,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 return self._invoke_foreign_function(spirit, args)
             # Of host callables, only the registered builtins may run: a host method read
             # off a value (`inscribe push = xs.append;`) must never become callable.
-            if callable(spirit) and id(spirit) in self._host_builtin_ids:
+            if _is_host_builtin(spirit):
                 return spirit(*args)
             raise LogosError(f"Anathema: '{func_name}' is not callable.")
         except RecursionError as e:
@@ -490,7 +506,14 @@ class LogosInterpreter(Interpreter[Any, Any]):
                     *current_func.closure_frames,
                     dict(zip(current_func.params, current_args)),
                 ]
-                self._type_stack = [*current_func.closure_types, {}]
+                # Parameters shadow outer names, including their declared types.
+                self._type_stack = [
+                    *current_func.closure_types,
+                    {
+                        p_name: current_func.param_types.get(p_name) or _UNTYPED
+                        for p_name in current_func.params
+                    },
+                ]
 
                 result = self.visit(current_func.body)
 
@@ -676,9 +699,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
     @staticmethod
     def _read_attr(obj: Any, name: str) -> Any:
         """Guarded attribute read shared by expression access and mutation targets."""
-        if isinstance(obj, (ModuleFunction, ScopeManager, LogosInterpreter)) or name.startswith(
-            "_"
-        ):
+        # Function values are opaque: their captured frames, owner and body are runtime
+        # internals that Logos code must not read or (through the result) mutate.
+        if isinstance(
+            obj, (UserFunction, ModuleFunction, ForeignFunction, ScopeManager, LogosInterpreter)
+        ) or name.startswith("_"):
             raise LogosError("Anathema: Attribute access forbidden on this spirit.")
         if isinstance(obj, dict):
             if "__icon__" in obj and name not in obj:

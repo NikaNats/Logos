@@ -121,6 +121,24 @@ class LexicalScopeDogmaTests(unittest.TestCase):
             "Type mismatch for 'x': expected HolyInt, got Text",
         )
 
+    def test_parameters_shadow_outer_declared_types(self) -> None:
+        self._expect(
+            "inscribe x: HolyInt = 1;\n"
+            "mystery outer() {\n"
+            "    inscribe y: HolyInt = 2;\n"
+            '    inscribe g = mystery (x, y) { amend x = "s"; amend y = "t"; offer x + y; } amen;\n'
+            '    offer g("a", "b");\n'
+            "} amen\n"
+            "proclaim outer();\n",
+            ["☩ st"],
+        )
+
+    def test_typed_parameter_is_enforced_on_amend(self) -> None:
+        self._expect_error(
+            'mystery f(n: HolyInt) { amend n = "text"; } amen\nf(1);\n',
+            "Type mismatch for 'n': expected HolyInt, got Text",
+        )
+
     def test_frames_restored_after_error_inside_call(self) -> None:
         self._expect(
             "inscribe x = 1;\n"
@@ -228,6 +246,14 @@ class ClosureDogmaTests(unittest.TestCase):
             ["☩ <mystery adder>", "☩ [<mystery anonymous>]"],
         )
 
+    def test_function_equality_is_identity(self) -> None:
+        self._expect(
+            "mystery make(n) { offer mystery () { offer n; } amen; } amen\n"
+            "inscribe one = make(1);\n"
+            "proclaim make(1) is make(2); proclaim one is one; proclaim make is make;\n",
+            ["☩ Nay", "☩ Verily", "☩ Verily"],
+        )
+
     def test_calling_a_non_function_value_fails_clearly(self) -> None:
         for engine in ENGINES:
             with self.subTest(engine=engine):
@@ -273,6 +299,43 @@ class ClosureDogmaTests(unittest.TestCase):
                     self.assertEqual(
                         _run(source, engine, base_path=tmp), ["☩ 101", "☩ 200"]
                     )
+
+    def test_builtins_cross_module_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "util.lg").write_text(
+                "mystery apply(f, x) { offer f(x); } amen\n"
+                "inscribe size = measure;\n",
+                encoding="utf-8",
+            )
+            source = (
+                'tradition "util.lg" as U;\n'
+                "proclaim U.apply(measure, [1, 2]);\n"
+                "inscribe s = U.size;\n"
+                "proclaim s([1, 2, 3]);\n"
+            )
+            for engine in ENGINES:
+                with self.subTest(engine=engine):
+                    self.assertEqual(_run(source, engine, base_path=tmp), ["☩ 2", "☩ 3"])
+
+    def test_callback_stored_by_module_keeps_main_globals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "bell.lg").write_text(
+                "inscribe handler = 0;\n"
+                "mystery register(f) { amend handler = f; } amen\n"
+                "mystery ring() { offer handler(); } amen\n",
+                encoding="utf-8",
+            )
+            source = (
+                'tradition "bell.lg" as Bell;\n'
+                'inscribe greeting = "hi";\n'
+                "mystery cb() { offer greeting; } amen\n"
+                "Bell.register(cb);\n"
+                "proclaim Bell.handler();\n"
+                "proclaim Bell.ring();\n"
+            )
+            for engine in ENGINES:
+                with self.subTest(engine=engine):
+                    self.assertEqual(_run(source, engine, base_path=tmp), ["☩ hi", "☩ hi"])
 
 
 if __name__ == "__main__":
