@@ -36,6 +36,12 @@ WILDCARD_SENTINEL = object()
 # Type-frame marker for a local that shadows an outer binding without declaring a type.
 _UNTYPED = ""
 
+# Host (Python) frames one Logos call can use: visit -> block -> statement -> expression ->
+# call -> _call_value -> _invoke_user_function, measured at ~23 for a simple body. The host
+# limit must cover LOGOS_MAX_RECURSION Logos calls, or deep recursion fails with "Host
+# recursion limit reached" long before the documented "Pride: Recursion depth exceeded".
+_HOST_FRAMES_PER_CALL = 40
+
 # Builtins registered by any interpreter (module interpreters have their own StdLib, so their
 # builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
 _HOST_BUILTINS: "weakref.WeakSet[Any]" = weakref.WeakSet()
@@ -85,7 +91,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
         self._icons: Dict[str, Dict[str, str]] = {}
 
         try:
-            sys.setrecursionlimit(max(sys.getrecursionlimit(), self._max_recursion + 200))
+            sys.setrecursionlimit(
+                max(sys.getrecursionlimit(), self._max_recursion * _HOST_FRAMES_PER_CALL + 1000)
+            )
         except Exception:
             pass
 
@@ -349,8 +357,15 @@ class LogosInterpreter(Interpreter[Any, Any]):
             # probe policy boundaries.
             raise
         except Exception as e:
-            self.scope.set(str(err_var), str(e))
-            return self.visit(catch_blk)
+            # The confess variable is a fresh, untyped local of the confess block. Binding it
+            # with `scope.set` overwrote any outer variable of the same name, ignoring its
+            # declared type, and from inside a mystery could rewrite a global.
+            self._push_block_scope()
+            try:
+                self._inscribe_value(str(err_var), None, str(e))
+                return self.visit(catch_blk)
+            finally:
+                self._pop_block_scope()
 
     def offer(self, tree: Any) -> ReturnValue:
         expr = tree.children[0]
@@ -382,12 +397,15 @@ class LogosInterpreter(Interpreter[Any, Any]):
             self._icons.update(module.icons)
 
         if alias:
+            self._enforce_binding_type(alias, module.exports)
             self.scope.declare(alias, module.exports)
             return module.exports
 
         for name, value in module.exports.items():
             if name == "__icon__":
                 continue
+            # An import rebinds the name, so it must honour a type already declared for it.
+            self._enforce_binding_type(name, value)
             self.scope.set(name, value)
         return module.exports
 
@@ -395,7 +413,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
         name = str(tree.children[0])
         if not self._re_func.fullmatch(name):
             raise LogosError(f"Canon Error: Mystery name '{name}' must be snake_case.")
-        self.scope.declare(name, self._build_function(name, tree.children[1:]))
+        func = self._build_function(name, tree.children[1:])
+        # Defining a mystery binds its name like `inscribe`: a variable already declared
+        # with a type (`inscribe f: HolyInt = 1;`) must not silently become a function.
+        self._enforce_binding_type(name, func)
+        self.scope.declare(name, func)
 
     def mystery_expr(self, tree: Any) -> UserFunction:
         """An anonymous ``mystery (params) { … } amen`` evaluates to a closure."""
@@ -444,6 +466,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
         if idx < len(tree.children) and getattr(tree.children[idx], "type", "") == "NAME":
             ret_type = str(tree.children[idx])
         func_def = self.ffi.bind_function(lib_str, func_name, arg_types, ret_type)
+        if func_name in self._global_types:
+            self._enforce_value_type(func_def, self._global_types[func_name], context=func_name)
         self.scope.register_builtin(func_name, func_def)
 
     def call(self, tree: Any) -> Any:
@@ -698,6 +722,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
                     f"Anathema: Diptych entries are set with [\"{name}\"], not .{name}."
                 )
             self._enforce_icon_field_type(container, name, value)
+            self._enforce_module_global_type(container, name, value)
             container[name] = value
         elif rule == "mut_item":
             container = self._evaluate_mutable_target(node.children[0])
@@ -736,6 +761,13 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 return
             self._enforce_value_type(value, declared, context=name)
 
+    def _enforce_binding_type(self, name: str, value: Any) -> None:
+        """Type check for bindings the static analyzer does not model (imports, mystery
+        definitions): never elided, so elision facts about ``name`` stay sound."""
+        declared = self._lookup_declared_type(name)
+        if declared:
+            self._enforce_value_type(value, declared, context=name)
+
     def _enforce_icon_field_type(
         self, container: Dict[str, Any], field_name: str, value: Any
     ) -> None:
@@ -751,6 +783,20 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 f"Canon Error: Icon '{icon_name}' has no field '{field_name}' (closed record)."
             )
         self._enforce_value_type(value, field_type, context=f"{icon_name}.{field_name}")
+
+    def _enforce_module_global_type(
+        self, container: Dict[str, Any], name: str, value: Any
+    ) -> None:
+        """``amend Mod.x = v`` writes the module's global ``x`` (it is synced in before the
+        module's next call), so it must honour the type the module declared for ``x``."""
+        if container.get("__icon__") != "Module":
+            return
+        for module in self.module_manager._modules.values():
+            if module.exports is container:
+                declared = module.types.get(name)
+                if declared and module.interpreter is not None:
+                    module.interpreter._enforce_value_type(value, declared, context=name)
+                return
 
     def _enforce_value_type(self, value: Any, type_name: str, context: str) -> None:
         if type_name not in TypeCanon.KNOWN_DECL and type_name not in self._icons:
@@ -796,9 +842,10 @@ class LogosInterpreter(Interpreter[Any, Any]):
                     f"Canon Error: Icon '{obj['__icon__']}' has no attribute '{name}'."
                 )
             return obj.get(name)
-        if not hasattr(obj, name):
-            raise LogosError(f"Anathema: Attribute '{name}' not found.")
-        return getattr(obj, name)
+        # Host values (Text, Procession, numbers, builtins) have no Logos attributes; reading
+        # Python attributes off them leaked host internals such as bound methods.
+        actual = TypeCanon.get_type_of_value(obj)
+        raise LogosError(f"Anathema: {actual} has no attribute '{name}'.")
 
     def get_item(self, tree: Any) -> Any:
         return self._read_item(self.visit(tree.children[0]), self.visit(tree.children[1]))
@@ -852,6 +899,13 @@ class LogosInterpreter(Interpreter[Any, Any]):
             raise LogosError(
                 f"Canon Error: Invalid operation '{op}' between types {left_t} and {right_t}."
             )
+        try:
+            return self._apply_binary_op(op, left_val, right_val)
+        except OverflowError as exc:  # e.g. a huge HolyInt mixed with a HolyFloat
+            raise LogosError(f"Anathema: Numeric overflow in '{op}': {exc}.") from exc
+
+    @staticmethod
+    def _apply_binary_op(op: str, left_val: Any, right_val: Any) -> Any:
         if op in ("add", "+"):
             return left_val + right_val
         if op in ("sub", "-"):
@@ -948,15 +1002,18 @@ class LogosInterpreter(Interpreter[Any, Any]):
         if target in ("HolyInt", "Int"):
             try:
                 return int(val)
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, OverflowError) as exc:
                 raise LogosError(f"Canon Error: Cannot transfigure {val} into {target}.") from exc
         if target in ("HolyFloat", "Float", "Double"):
             try:
                 return float(val)
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, OverflowError) as exc:
                 raise LogosError(f"Canon Error: Cannot transfigure {val} into {target}.") from exc
         if target in ("Text", "String"):
-            return str(val)
+            try:
+                return str(val)
+            except ValueError as exc:  # e.g. an int beyond Python's digit limit
+                raise LogosError(f"Canon Error: Cannot transfigure value into {target}: {exc}") from exc
         if target in ("Bool", "Verily", "Nay"):
             return bool(val)
         raise LogosError(f"Canon Error: Unknown transfigure target type '{target}'.")

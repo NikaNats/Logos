@@ -1,11 +1,17 @@
 import ctypes
 import ctypes.util
 import os
+import re
 import sys
 from typing import Any, Dict, List
 
 from .exceptions import LogosError, SecurityError
 from .models import ForeignFunction, SecurityContext
+
+# A logical library name: optional `lib` prefix, a base name, and an optional shared-library
+# suffix (`.so`, `.so.6`, `.dll`, `.dylib`). Anything else (e.g. `libc.evil.so`) is rejected,
+# because the whitelist is matched on the base name while the loader uses the full name.
+_LIB_NAME = re.compile(r"(?:lib)?([A-Za-z0-9_+-]+)(?:\.so(?:\.\d+)*|\.dll|\.dylib)?", re.IGNORECASE)
 
 
 class FFIManager:
@@ -61,6 +67,13 @@ class FFIManager:
             )
 
     def _clean_lib_name(self, lib_name: str) -> str:
+        self._reject_path_like_library_names(lib_name)
+        match = _LIB_NAME.fullmatch(lib_name)
+        if match is None:
+            raise SecurityError(
+                f"Security Violation: Apocrypha library name '{lib_name}' is not a plain "
+                "library identifier (expected e.g. 'm', 'libm.so.6', 'msvcrt.dll')."
+            )
         base = lib_name.split(".")[0]
         if base.startswith("lib"):
             return base[3:]

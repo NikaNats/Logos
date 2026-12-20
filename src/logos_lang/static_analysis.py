@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Set
 
 from lark import Tree
 
@@ -33,9 +33,30 @@ class StaticTypeAnalyzer:
         self._eligible_global: Dict[str, str] = {}
         # Innermost-last stack of local scopes: name -> declared type (None if untyped).
         self._scopes: List[Dict[str, str | None]] = []
+        self._rebound_names = self._collect_rebound_names(tree)
 
         self._walk_statements(tree.children)
         return StaticTypeElisionPlan(bindings=dict(self._eligible_global))
+
+    # Rules whose first child is a NAME the statement binds at runtime.
+    _BINDING_RULES = {"inscribe", "mystery_def", "apocrypha", "litany", "param"}
+
+    @classmethod
+    def _collect_rebound_names(cls, tree: Tree[Any]) -> Set[str] | None:
+        """Names the program binds anywhere, or None if an un-aliased ``tradition`` may
+        bind any name. A builtin's known return type is trusted only for names that are
+        never rebound: ``mystery measure(x) { offer "a"; } amen`` makes ``measure`` Text."""
+        names: Set[str] = set()
+        for node in tree.iter_subtrees():
+            if node.data == "tradition" and len(node.children) < 2:
+                return None
+            if node.data in cls._BINDING_RULES and node.children:
+                names.add(str(node.children[0]))
+            elif node.data == "vigil" and len(node.children) > 1:
+                names.add(str(node.children[1]))
+            elif node.data == "tradition":
+                names.add(str(node.children[1]))
+        return names
 
     def _walk_statements(self, statements: Iterable[Any]) -> None:
         for statement in statements:
@@ -74,7 +95,12 @@ class StaticTypeAnalyzer:
             self._walk_child(children[2] if len(children) > 2 else None)
         elif rule == "vigil":
             self._walk_child(children[0] if children else None)
-            self._walk_child(children[2] if len(children) > 2 else None)
+            # The confess variable is an untyped local of the confess block.
+            self._scopes.append({str(children[1]): None} if len(children) > 1 else {})
+            try:
+                self._walk_child(children[2] if len(children) > 2 else None)
+            finally:
+                self._scopes.pop()
         elif rule == "contemplation":
             for clause in children[1:]:
                 if isinstance(clause, Tree) and clause.data == "case_clause":
@@ -190,6 +216,8 @@ class StaticTypeAnalyzer:
             if not node.children:
                 return None
             fn_name = str(node.children[0])
+            if self._rebound_names is None or fn_name in self._rebound_names:
+                return None
             known_return_types = {
                 "measure": "HolyInt",
                 "passage": "Text",

@@ -455,7 +455,13 @@ Consequences:
 - Mutating an undeclared field of a recognized icon instance is rejected (closed record),
   including for icons with an empty schema.
 - Underscore-prefixed attributes (e.g. the nominal `__icon__` tag) and attributes of
-  non-Logos (host) values are never mutable.
+  non-Logos (host) values are never mutable. Values other than icons and alias namespaces
+  (Text, numbers, Procession, functions) have no readable attributes either.
+- Writing through an alias (`amend Mod.x = v`) is checked against the type the module
+  declared for `x`.
+- Every binding honours a type already declared for the name: `inscribe`, `amend`, a
+  `mystery` definition and an un-aliased `tradition` import all fail with a type mismatch
+  instead of silently replacing a typed variable with a value of another type.
 
 ## 7.4 Tail Call Optimization (TCO) Trampoline
 
@@ -474,14 +480,16 @@ Deterministic guarantees:
 
 Non-guarantees:
 
-- Non-tail recursive calls are not trampoline-optimized.
+- Non-tail recursive calls are not trampoline-optimized; they are limited by
+  `LOGOS_MAX_RECURSION` (default 1000, reported as `Pride: Recursion depth exceeded`).
 - Implementations may enforce safety limits on trampoline hops.
 - External effects (FFI, host I/O timing, floating-point host behavior) can affect observable behavior outside pure expression semantics.
 
 ## 7.5 Fault Handling (vigil / confess)
 
 - `vigil B1 confess e B2` executes B1; if a runtime fault occurs, binds its message text to
-  `e` and executes B2.
+  `e` and executes B2. `e` is a fresh, untyped local of B2: it shadows (never overwrites)
+  any outer binding of the same name and is not visible after the `vigil`.
 - Security violations (sandbox, import containment, FFI policy) are terminal and are never
   intercepted by `vigil`.
 - Program halts (`depart` / `__sys_exit`) are not faults and are never intercepted.
