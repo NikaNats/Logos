@@ -1,0 +1,10 @@
+// A host method read off a value must never be callable from Logos code.
+inscribe xs = [1];
+inscribe push = xs.append;
+vigil {
+    push(5);
+    proclaim "HERESY: host method invoked";
+} confess sin {
+    proclaim "Denied: " + sin;
+} amen
+proclaim measure(xs);

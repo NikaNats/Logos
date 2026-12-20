@@ -50,6 +50,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
         self.stdlib.register_into(self.scope)
         self._builtin_snapshot: Dict[str, Any] = dict(self.scope.globals)
+        # The snapshot keeps these objects alive, so their ids stay unique.
+        self._host_builtin_ids = {id(v) for v in self._builtin_snapshot.values() if callable(v)}
         self._recursion_depth = 0
         self._max_recursion = int(os.environ.get("LOGOS_MAX_RECURSION", "1000"))
         self._current_file = os.path.join(self.base_path, "__main__.lg")
@@ -371,7 +373,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 return self._invoke_user_function(spirit, args)
             if isinstance(spirit, ForeignFunction):
                 return self._invoke_foreign_function(spirit, args)
-            if callable(spirit):
+            # Of host callables, only the registered builtins may run: a host method read
+            # off a value (`inscribe push = xs.append;`) must never become callable.
+            if callable(spirit) and id(spirit) in self._host_builtin_ids:
                 return spirit(*args)
             raise LogosError(f"Anathema: '{func_name}' is not callable.")
         except RecursionError as e:
