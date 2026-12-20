@@ -63,6 +63,7 @@ logos                 # interactive REPL (type `exit` to leave)
 | `discern (c) { } otherwise discern (d) { } otherwise { } amen` | if / else if / else (`otherwise` optional) |
 | `a and b`, `a or b`, `not a` | logic (Bool only, short-circuit) |
 | `chant c { } amen` | while |
+| `litany x in xs { } amen`, `dismiss;`, `again;` | for-each (Procession, Text, Diptych keys), break, continue |
 | `contemplate (x) { aspect 1: …; aspect _: …; } amen` | match |
 | `mystery f(a: Text) -> Bool { offer …; } amen` | function / return |
 | `mystery (x) { offer x * 2; } amen`, `make_adder(1)(2)` | anonymous function, closures (lexical scope) |
@@ -72,9 +73,9 @@ logos                 # interactive REPL (type `exit` to leave)
 | `tradition "file.lg";` / `tradition "std:numeri" as Numeri;` then `Numeri.max(1, 2)` | import |
 | `is`, `is not`, `Verily`, `Nay` | equality, booleans |
 
-Types: `HolyInt`, `HolyFloat`, `Text`, `Bool`, `Procession` (list), and your icons. Annotations are optional and enforced at runtime. Tail calls (`offer f(…);`) don't grow the stack.
+Types: `HolyInt`, `HolyFloat`, `Text`, `Bool`, `Procession` (list, `[1] + [2]`), `Diptych` (map, `diptych { "a": 1 }`, `d["a"]`), and your icons. Annotations are optional and enforced at runtime. Tail calls (`offer f(…);`) don't grow the stack.
 
-Standard library, imported with `std:`: `genesis` (time, environment, files), `numeri` (math), `psalms` (text), `canon` (legacy typed helpers). See the [API reference](docs/CANON_API_REFERENCE.md).
+Standard library, imported with `std:`: `genesis` (time, environment, files), `numeri` (math), `psalms` (text: split, join, upper, trim…), `processions` (span, sort, map, filter, fold), `diptychs` (keys, values, get_or…), `canon` (legacy typed helpers). See the [API reference](docs/CANON_API_REFERENCE.md).
 
 ## Security defaults
 

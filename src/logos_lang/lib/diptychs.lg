@@ -1,0 +1,25 @@
+// diptychs.lg - The Keeping of Diptychs (maps)
+
+mystery keys(d) {
+    offer __keys(d);
+} amen
+
+mystery values(d) {
+    offer __values(d);
+} amen
+
+mystery has_key(d, key) {
+    offer __has_key(d, key);
+} amen
+
+mystery remove_key(d, key) {
+    // Removes the entry and offers its value.
+    offer __remove_key(d, key);
+} amen
+
+mystery get_or(d, key, fallback) {
+    discern (__has_key(d, key)) {
+        offer d[key];
+    } amen
+    offer fallback;
+} amen

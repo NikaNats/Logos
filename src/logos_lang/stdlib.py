@@ -47,6 +47,101 @@ def _exit(code: Any) -> None:
     raise LogosExit(int(code))
 
 
+# --- Collection and text builtins -------------------------------------------------------
+# Every argument is checked: these are reached from Logos code, so a wrong type must be a
+# LogosError naming the mystery, never a host exception.
+
+MAX_SPAN = 1_000_000
+
+
+def _type_name(value: Any) -> str:
+    from .types import TypeCanon
+
+    return TypeCanon.get_type_of_value(value)
+
+
+def _int(value: Any, mystery: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise LogosError(f"Canon Error: {mystery} expects HolyInt, got {_type_name(value)}.")
+    return value
+
+
+def _text(value: Any, mystery: str) -> str:
+    if not isinstance(value, str):
+        raise LogosError(f"Canon Error: {mystery} expects Text, got {_type_name(value)}.")
+    return value
+
+
+def _procession(value: Any, mystery: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise LogosError(
+            f"Canon Error: {mystery} expects a Procession, got {_type_name(value)}."
+        )
+    return value
+
+
+def _diptych(value: Any, mystery: str) -> dict[Any, Any]:
+    from .types import Diptych
+
+    if not isinstance(value, Diptych):
+        raise LogosError(f"Canon Error: {mystery} expects a Diptych, got {_type_name(value)}.")
+    return value
+
+
+def _span(start: Any, end: Any) -> list[int]:
+    first, last = _int(start, "span"), _int(end, "span")
+    if last - first > MAX_SPAN:
+        raise LogosError(f"Anathema: span is limited to {MAX_SPAN} numbers.")
+    return list(range(first, last))
+
+
+def _sort(items: Any) -> list[Any]:
+    values = list(_procession(items, "sort"))
+    numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)
+    texts = all(isinstance(v, str) for v in values)
+    if not (numbers or texts):
+        raise LogosError("Canon Error: sort needs a Procession of only numbers or only Text.")
+    return sorted(values)
+
+
+def _reverse(items: Any) -> list[Any]:
+    return list(reversed(_procession(items, "reverse")))
+
+
+def _split(text: Any, separator: Any) -> list[str]:
+    sep = _text(separator, "split")
+    if not sep:
+        raise LogosError("Canon Error: split needs a non-empty separator.")
+    return _text(text, "split").split(sep)
+
+
+def _join(items: Any, separator: Any) -> str:
+    values = _procession(items, "join")
+    for value in values:
+        _text(value, "join")
+    return _text(separator, "join").join(values)
+
+
+def _replace(text: Any, old: Any, new: Any) -> str:
+    target = _text(old, "replace")
+    if not target:
+        raise LogosError("Canon Error: replace needs a non-empty text to find.")
+    return _text(text, "replace").replace(target, _text(new, "replace"))
+
+
+def _has_key(d: Any, key: Any) -> bool:
+    return key in _diptych(d, "has_key")
+
+
+def _remove_key(d: Any, key: Any) -> Any:
+    from .types import logos_repr
+
+    entries = _diptych(d, "remove_key")
+    if key not in entries:
+        raise LogosError(f"Anathema: Diptych has no key {logos_repr(key)}.")
+    return entries.pop(key)
+
+
 class StdLib:
     MAX_OPEN_SCROLLS = 64
 
@@ -80,6 +175,20 @@ class StdLib:
         scope.register_builtin("extract", self._extract)
         scope.register_builtin("purge", self._purge)
         scope.register_builtin("__sys_str", str)
+        # Collections and text (wrapped by std:processions, std:diptychs, std:psalms).
+        scope.register_builtin("__span", _span)
+        scope.register_builtin("__sort", _sort)
+        scope.register_builtin("__reverse", _reverse)
+        scope.register_builtin("__split", _split)
+        scope.register_builtin("__join", _join)
+        scope.register_builtin("__upper", lambda text: _text(text, "upper").upper())
+        scope.register_builtin("__lower", lambda text: _text(text, "lower").lower())
+        scope.register_builtin("__trim", lambda text: _text(text, "trim").strip())
+        scope.register_builtin("__replace", _replace)
+        scope.register_builtin("__keys", lambda d: list(_diptych(d, "keys").keys()))
+        scope.register_builtin("__values", lambda d: list(_diptych(d, "values").values()))
+        scope.register_builtin("__has_key", _has_key)
+        scope.register_builtin("__remove_key", _remove_key)
         scope.register_builtin("argv", sys.argv[2:] if len(sys.argv) > 2 else [])
 
     def _open(self, path: str, mode: Union[int, str]) -> int:

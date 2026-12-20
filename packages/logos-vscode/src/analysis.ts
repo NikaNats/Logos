@@ -36,6 +36,11 @@ const DIAGNOSTIC_SOURCE = "LOGOS Language Server";
 // Reserved words from the grammar (src/logos_lang/grammar.py) and docs/FORMAL_LANGUAGE_SPEC.md §2.5.
 const KEYWORD_LIST = [
   "chant",
+  "litany",
+  "in",
+  "dismiss",
+  "again",
+  "diptych",
   "discern",
   "otherwise",
   "vigil",
@@ -76,6 +81,7 @@ const TYPE_LIST = [
   "String",
   "Bool",
   "Procession",
+  "Diptych",
   "Mystery",
   "Void",
   "None",
@@ -375,6 +381,10 @@ export function inferType(expression: string): string | null {
   const writeIconMatch = /^write\s+([A-Z][A-Za-z0-9_]*)\s*\{/.exec(expr);
   if (writeIconMatch && isSingleGroup(expr.slice(expr.indexOf("{")), "{", "}")) {
     return writeIconMatch[1] ?? null;
+  }
+
+  if (/^diptych\s*\{/.test(expr) && isSingleGroup(expr.slice(expr.indexOf("{")), "{", "}")) {
+    return "Diptych";
   }
 
   // An anonymous `mystery (…) { … } amen` is a function value.

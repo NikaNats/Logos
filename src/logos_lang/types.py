@@ -38,13 +38,43 @@ def unescape_string(raw_val: str) -> str:
     return "".join(result)
 
 
+def logos_repr(value: Any) -> str:
+    """Render a value nested inside a Diptych the way Logos source would write it."""
+    if value is True:
+        return "Verily"
+    if value is False:
+        return "Nay"
+    if isinstance(value, str):
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if isinstance(value, list):
+        return "[" + ", ".join(logos_repr(v) for v in value) + "]"
+    return repr(value)
+
+
+class Diptych(dict):  # type: ignore[type-arg]
+    """The Logos map type: Text or HolyInt keys, in insertion order.
+
+    A distinct class so a Diptych is never mistaken for an icon or a module namespace
+    (both plain dicts), and so its keys never act as attributes.
+    """
+
+    KEY_TYPES = ("Text", "HolyInt")
+
+    def __repr__(self) -> str:
+        entries = ", ".join(f"{logos_repr(k)}: {logos_repr(v)}" for k, v in self.items())
+        return f"diptych {{{entries}}}"
+
+    __str__ = __repr__
+
+
 class TypeCanon:
     NUMERIC = {"HolyInt", "Int", "HolyFloat", "Float", "Double"}
     TEXT = {"Text", "String"}
     BOOL = {"Bool", "Verily", "Nay"}
     LIST = {"Procession"}
+    MAP = {"Diptych"}
     VOID = {"Void", "None"}
-    KNOWN_DECL = NUMERIC | TEXT | BOOL | LIST | VOID | {"Mystery", "Module"}
+    KNOWN_DECL = NUMERIC | TEXT | BOOL | LIST | MAP | VOID | {"Mystery", "Module"}
 
     @classmethod
     def get_type_of_value(cls, value: Any) -> str:
@@ -58,6 +88,8 @@ class TypeCanon:
             return "Text"
         if isinstance(value, list):
             return "Procession"
+        if isinstance(value, Diptych):
+            return "Diptych"
         if value is None:
             return "Void"
         if isinstance(value, dict) and "__icon__" in value:
@@ -106,6 +138,8 @@ class TypeCanon:
             return len(left) == len(right) and all(
                 cls.values_equal(a, b) for a, b in zip(left, right)
             )
+        if isinstance(left, Diptych) != isinstance(right, Diptych):
+            return False
         if isinstance(left, dict) and isinstance(right, dict):
             return left.keys() == right.keys() and all(
                 cls.values_equal(left[k], right[k]) for k in left
@@ -117,6 +151,8 @@ class TypeCanon:
         if op in ("add", "sub", "mul", "div", "mod", "+", "-", "*", "/", "%"):
             if left_t in cls.TEXT and right_t in cls.TEXT and op in ("add", "+"):
                 return "Text"
+            if left_t in cls.LIST and right_t in cls.LIST and op in ("add", "+"):
+                return "Procession"
             if left_t in cls.NUMERIC and right_t in cls.NUMERIC:
                 if op in ("div", "/"):
                     return "HolyFloat"

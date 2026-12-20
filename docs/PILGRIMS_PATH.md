@@ -147,7 +147,33 @@ discern (fd is 0) {
 } amen
 ```
 
-### 1.4 Closures and function values
+### 1.4 Litanies, `dismiss` and `again`
+
+Walk a collection with `litany` instead of a counter-driven `chant`:
+
+```logos
+tradition "std:processions" as P;
+
+inscribe saints = diptych { "Paisios": 1994, "Porphyrios": 1991 };
+amend saints["Seraphim"] = 1833;
+
+litany name in saints {
+    discern (saints[name] < 1900) { again; } amen      // skip to the next saint
+    proclaim name;
+} amen
+
+litany n in P.span(1, 100) {
+    discern (n * n > 50) { dismiss; } amen             // leave the loop
+    proclaim n;
+} amen
+
+proclaim P.sum(P.map([1, 2, 3], mystery (x) { offer x * x; } amen));   // ☩ 14
+```
+
+`dismiss` and `again` act on the innermost loop of the same mystery and are rejected
+before the program runs if there is no such loop.
+
+### 1.5 Closures and function values
 
 Mysteries see the variables around their definition, never their caller's locals. A mystery
 returned from another one keeps those variables alive:

@@ -142,6 +142,8 @@ def _infer_literal_type(expr: object) -> str | None:
             return "Bool"
         if rule == "procession":
             return "Procession"
+        if rule == "diptych":
+            return "Diptych"
     return None
 
 
@@ -327,18 +329,18 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
             return
 
         if node.data == "block":
-            dead = False
+            dead: str | bool = False
             for stmt in node.children:
                 if dead and isinstance(stmt, Tree):
                     diags.append(
                         _diag_from_node(
                             stmt,
-                            "Unreachable code after offer.",
+                            f"Unreachable code after {dead}.",
                             DiagnosticSeverity.Warning,
                         )
                     )
-                if isinstance(stmt, Tree) and stmt.data == "offer":
-                    dead = True
+                if isinstance(stmt, Tree) and stmt.data in ("offer", "dismiss", "again"):
+                    dead = dead or str(stmt.data)
                 walk(stmt)
             return
 
@@ -353,6 +355,14 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
             scope_stack.append(local_types)
             for c in node.children:
                 walk(c)
+            scope_stack.pop()
+            return
+
+        if node.data == "litany":
+            # The loop variable is untyped and shadows any outer declaration.
+            walk(node.children[1])
+            scope_stack.append({str(node.children[0]): "Mystery"})
+            walk(node.children[2])
             scope_stack.pop()
             return
 

@@ -44,11 +44,11 @@
             "patterns": [
                 {
                     "name": "keyword.control.logos",
-                    "match": "\\b(chant|discern|otherwise|vigil|confess|amen|contemplate|aspect|silence)\\b"
+                    "match": "\\b(chant|litany|in|dismiss|again|discern|otherwise|vigil|confess|amen|contemplate|aspect|silence)\\b"
                 },
                 {
                     "name": "keyword.other.statement.logos",
-                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write)\\b"
+                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write|diptych)\\b"
                 },
                 {
                     "name": "storage.type.logos",

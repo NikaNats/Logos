@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, List, cast
 
@@ -53,6 +53,11 @@ class OpCode(Enum):
     PUSH_SCOPE = auto()
     POP_SCOPE = auto()
 
+    BUILD_DIPTYCH = auto()
+    GET_ITEM = auto()
+    ITER_INIT = auto()
+    ITER_NEXT = auto()
+
 
 @dataclass
 class Instruction:
@@ -79,6 +84,14 @@ class BytecodeProgram:
         }
 
 
+@dataclass
+class _LoopContext:
+    continue_target: int
+    scope_depth: int
+    holds_iterator: bool = False
+    break_jumps: List[int] = field(default_factory=list)
+
+
 class BytecodeCompiler:
     """Lower a supported Logos AST subset into linear bytecode."""
 
@@ -88,6 +101,9 @@ class BytecodeCompiler:
 
         self._instructions: List[Instruction] = []
         self._position: tuple[int | None, int | None] = (None, None)
+        # Open block scopes, and the loops enclosing the current statement.
+        self._scope_depth = 0
+        self._loops: List[_LoopContext] = []
 
         for statement in tree.children:
             if not isinstance(statement, Tree):
@@ -134,11 +150,21 @@ class BytecodeCompiler:
 
         if rule == "block":
             self._emit(OpCode.PUSH_SCOPE)
+            self._scope_depth += 1
             for statement in node.children:
                 if not isinstance(statement, Tree):
                     raise BytecodeUnsupported("Invalid token in block.")
                 self._compile_statement(statement)
+            self._scope_depth -= 1
             self._emit(OpCode.POP_SCOPE)
+            return
+
+        if rule == "litany":
+            self._compile_litany(node)
+            return
+
+        if rule in {"dismiss", "again"}:
+            self._compile_loop_control(rule)
             return
 
         if rule == "discernment":
@@ -225,11 +251,57 @@ class BytecodeCompiler:
         loop_start = len(self._instructions)
         self._compile_expr(condition)
         jump_end_idx = self._emit(OpCode.JUMP_IF_FALSE, -1)
+        loop = _LoopContext(continue_target=loop_start, scope_depth=self._scope_depth)
+        self._loops.append(loop)
         self._compile_statement(body)
+        self._loops.pop()
         self._emit(OpCode.JUMP, loop_start)
 
         loop_end = len(self._instructions)
         self._patch(jump_end_idx, loop_end)
+        for idx in loop.break_jumps:
+            self._patch(idx, loop_end)
+
+    def _compile_litany(self, node: Tree[Any]) -> None:
+        """``litany x in e B``: the iterator lives on the operand stack for the loop's life.
+
+        ITER_NEXT pushes the next item, or pops the iterator and jumps to the end."""
+        if len(node.children) != 3:
+            raise BytecodeUnsupported("Malformed litany statement.")
+        name = str(node.children[0])
+        self._compile_expr(self._require_tree_child(node, 1))
+        self._emit(OpCode.ITER_INIT)
+        loop_start = self._emit(OpCode.ITER_NEXT, -1)
+        loop = _LoopContext(
+            continue_target=loop_start, scope_depth=self._scope_depth, holds_iterator=True
+        )
+        self._emit(OpCode.PUSH_SCOPE)  # the loop variable's own scope, fresh per item
+        self._scope_depth += 1
+        self._emit(OpCode.INSCRIBE, (name, None))
+        self._loops.append(loop)
+        self._compile_statement(self._require_tree_child(node, 2))
+        self._loops.pop()
+        self._scope_depth -= 1
+        self._emit(OpCode.POP_SCOPE)
+        self._emit(OpCode.JUMP, loop_start)
+        loop_end = len(self._instructions)
+        self._patch(loop_start, loop_end)
+        for idx in loop.break_jumps:
+            self._patch(idx, loop_end)
+
+    def _compile_loop_control(self, keyword: str) -> None:
+        if not self._loops:
+            raise BytecodeUnsupported(f"'{keyword}' outside of a loop.")
+        loop = self._loops[-1]
+        # Close every block scope opened inside the loop before jumping out of it.
+        for _ in range(self._scope_depth - loop.scope_depth):
+            self._emit(OpCode.POP_SCOPE)
+        if keyword == "again":
+            self._emit(OpCode.JUMP, loop.continue_target)
+            return
+        if loop.holds_iterator:
+            self._emit(OpCode.POP)
+        loop.break_jumps.append(self._emit(OpCode.JUMP, -1))
 
     def _compile_expr(self, node: Tree[Any]) -> None:
         rule = node.data
@@ -296,6 +368,21 @@ class BytecodeCompiler:
 
         if rule == "call":
             self._compile_call(node)
+            return
+
+        if rule == "get_item":
+            self._compile_expr(self._require_tree_child(node, 0))
+            self._compile_expr(self._require_tree_child(node, 1))
+            self._emit(OpCode.GET_ITEM)
+            return
+
+        if rule == "diptych":
+            for pair in node.children:
+                if not isinstance(pair, Tree) or len(pair.children) != 2:
+                    raise BytecodeUnsupported("Invalid diptych entry.")
+                self._compile_expr(self._require_tree_child(pair, 0))
+                self._compile_expr(self._require_tree_child(pair, 1))
+            self._emit(OpCode.BUILD_DIPTYCH, len(node.children))
             return
 
         if rule == "procession":
@@ -485,6 +572,35 @@ class BytecodeVM:
             if opcode == OpCode.BUILD_LIST:
                 count = cast(int, instruction.arg)
                 stack.append(self._pop_n(stack, count, opcode))
+                ip += 1
+                continue
+
+            if opcode == OpCode.BUILD_DIPTYCH:
+                count = cast(int, instruction.arg)
+                stack.append(interp._build_diptych(self._pop_n(stack, count * 2, opcode)))
+                ip += 1
+                continue
+
+            if opcode == OpCode.GET_ITEM:
+                index, container = self._pop2(stack, opcode)
+                stack.append(interp._read_item(container, index))
+                ip += 1
+                continue
+
+            if opcode == OpCode.ITER_INIT:
+                stack.append(iter(interp._litany_items(self._pop(stack, opcode))))
+                ip += 1
+                continue
+
+            if opcode == OpCode.ITER_NEXT:
+                if not stack:
+                    raise LogosError("Schism: VM stack underflow during ITER_NEXT.")
+                try:
+                    stack.append(next(stack[-1]))
+                except StopIteration:
+                    stack.pop()
+                    ip = cast(int, instruction.arg)
+                    continue
                 ip += 1
                 continue
 

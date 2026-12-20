@@ -47,6 +47,8 @@ def _expr_strategy():
             child.map(lambda e: f"transfigure {e} into HolyFloat"),
             child.map(lambda e: f"-({e})"),
             child.map(lambda e: f"not ({e})"),
+            strategies.tuples(child, child).map(lambda t: f"[{t[0]}, {t[1]}][{t[1]}]"),
+            strategies.tuples(child, child).map(lambda t: f'diptych {{"k": {t[0]}}}["k"]'),
             child.map(lambda e: f"[{e}]"),
         ),
         max_leaves=20,
@@ -117,7 +119,12 @@ def _scoped_program_strategy():
             lambda t: f"discern ({t[0]}) {{ {t[1]} }} otherwise discern ({t[2]}) {{ {t[3]} }}"
             f" otherwise {{ {t[4]} }} amen"
         )
-        return strategies.one_of(full, bare, chained)
+        guard = strategies.sampled_from(["", "dismiss;", "again;"])
+        looped = strategies.tuples(IDENTIFIERS, exprs, body, guard, condition).map(
+            lambda t: f"litany {t[0]} in [{t[1]}, {t[1]}] {{ "
+            f"discern ({t[4]}) {{ {t[3]} }} amen {t[2]} }} amen"
+        )
+        return strategies.one_of(full, bare, chained, looped)
 
     statements = strategies.recursive(flat, nest, max_leaves=12)
     # Declare every identifier first so programs get past name lookup into the
