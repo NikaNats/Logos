@@ -340,7 +340,15 @@ class LogosInterpreter(Interpreter[Any, Any]):
         """``receiver.name(args)``: call a function stored on a module alias or aggregate."""
         receiver = self.visit(tree.children[0])
         name = str(tree.children[1])
+        # Only Logos aggregates (module aliases, icons) have callable members. Host values
+        # such as lists, strings or function objects expose Python methods that must never
+        # become callable from Logos code (`xs.append`, `"…".format`, `f.body…`).
+        if not isinstance(receiver, dict):
+            actual = TypeCanon.get_type_of_value(receiver)
+            raise LogosError(f"Anathema: {actual} has no callable member '{name}'.")
         spirit = self._read_attr(receiver, name)
+        if not isinstance(spirit, (UserFunction, ModuleFunction, ForeignFunction)):
+            raise LogosError(f"Anathema: '{name}' is not callable.")
         args_node = tree.children[2] if len(tree.children) > 2 else None
         args = [self.visit(c) for c in args_node.children] if args_node else []
         return self._call_value(spirit, args, name)

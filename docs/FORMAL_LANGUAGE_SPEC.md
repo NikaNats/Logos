@@ -315,6 +315,9 @@ Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
 - `x.f(args)` reads member `f` of `x` with the same rules as attribute access (underscore
   members are forbidden) and calls it. The usual case is a function exported by an alias
   import: `tradition "std:numeri" as Numeri; Numeri.max(1, 2);`.
+- Only Logos aggregates (alias namespaces and icon/aggregate values) have callable members,
+  and only Logos functions are callable through them; members of other values (Procession,
+  Text, functions, host objects) are never callable.
 - Calling a member that is not callable is a runtime error naming the member.
 
 ## 6.5 Icon Typing: Nominal Schema with Closed Record Behavior

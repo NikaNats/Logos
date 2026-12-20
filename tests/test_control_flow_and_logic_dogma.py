@@ -193,6 +193,29 @@ class AliasCallDogmaTests(unittest.TestCase):
                 _run(source, "visitor", base_path=tmp)
             self.assertIn("'answer' is not callable", str(ctx.exception))
 
+    def test_host_methods_are_never_callable(self) -> None:
+        cases = {
+            "inscribe xs = [1];\nxs.append(2);\n": "Procession has no callable member 'append'",
+            'proclaim "{0}".format(1);\n': "Text has no callable member 'format'",
+            "mystery f() { offer 1; } amen\ninscribe g = f;\ng.body.children.clear();\n": (
+                "has no callable member 'clear'"
+            ),
+        }
+        for source, fragment in cases.items():
+            with self.subTest(source=source):
+                with self.assertRaises(logos_lang.LogosError) as ctx:
+                    _run(source, "visitor")
+                self.assertIn(fragment, str(ctx.exception))
+
+    def test_icon_field_holding_a_function_is_callable(self) -> None:
+        source = (
+            "icon Rite { act: Mystery; } amen\n"
+            "mystery bless(n) { offer n + 1; } amen\n"
+            "inscribe r = write Rite { act = bless };\n"
+            "proclaim r.act(41);\n"
+        )
+        self.assertEqual(_run(source, "visitor"), ["☩ 42"])
+
     def test_private_members_stay_blocked(self) -> None:
         with self.assertRaises(logos_lang.LogosError) as ctx:
             _run('tradition "std:numeri" as N;\nN.__class__();\n', "visitor")
