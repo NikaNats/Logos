@@ -338,6 +338,10 @@ class CollectionBooksDogmaTests(_Dogma):
             'proclaim Psalms.split("abc", "");': "split needs a non-empty separator",
             "proclaim D.keys([1]);": "keys expects a Diptych, got Procession",
             'proclaim D.remove_key(diptych {}, "x");': 'Diptych has no key "x"',
+            "proclaim D.has_key(diptych {1: 2}, [1]);": "has_key expects a Text or HolyInt key, got Procession",
+            "proclaim D.has_key(diptych {1: 2}, Verily);": "has_key expects a Text or HolyInt key, got Bool",
+            "proclaim D.remove_key(diptych {1: 2}, 1.0);": "remove_key expects a Text or HolyInt key, got HolyFloat",
+            "proclaim D.get_or(diptych {1: 2}, Verily, 0);": "has_key expects a Text or HolyInt key, got Bool",
         }
         for source, fragment in cases.items():
             with self.subTest(source=source):

@@ -101,6 +101,13 @@ class LspTests(unittest.TestCase):
         )
         self.assertEqual(self.lsp._typecheck(self.parser.parse(src)), [])
 
+    def test_lsp_litany_variable_is_untyped_in_expressions(self) -> None:
+        src = (
+            "inscribe total: HolyInt = 0;\n"
+            "litany n in [1, 2] { amend total = total + n; inscribe k: HolyInt = n; } amen\n"
+        )
+        self.assertEqual(self.lsp._typecheck(self.parser.parse(src)), [])
+
     def test_lsp_warns_on_unreachable_code_after_dismiss(self) -> None:
         src = "litany n in [1] { dismiss; proclaim n; } amen"
         diags = self.lsp._typecheck(self.parser.parse(src))

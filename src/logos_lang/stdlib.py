@@ -129,14 +129,24 @@ def _replace(text: Any, old: Any, new: Any) -> str:
     return _text(text, "replace").replace(target, _text(new, "replace"))
 
 
+def _key(key: Any, mystery: str) -> Any:
+    if isinstance(key, bool) or not isinstance(key, (str, int)):
+        raise LogosError(
+            f"Canon Error: {mystery} expects a Text or HolyInt key, got {_type_name(key)}."
+        )
+    return key
+
+
 def _has_key(d: Any, key: Any) -> bool:
-    return key in _diptych(d, "has_key")
+    entries = _diptych(d, "has_key")
+    return _key(key, "has_key") in entries
 
 
 def _remove_key(d: Any, key: Any) -> Any:
     from .types import logos_repr
 
     entries = _diptych(d, "remove_key")
+    key = _key(key, "remove_key")
     if key not in entries:
         raise LogosError(f"Anathema: Diptych has no key {logos_repr(key)}.")
     return entries.pop(key)

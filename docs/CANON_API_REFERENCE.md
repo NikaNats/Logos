@@ -425,7 +425,7 @@ accept any mystery value, named or anonymous.
 |---|---|---|
 | `keys(d)` | `Procession` | Insertion order (`__keys`). |
 | `values(d)` | `Procession` | Insertion order (`__values`). |
-| `has_key(d, key)` | `Bool` | `__has_key`. |
+| `has_key(d, key)` | `Bool` | Key must be Text or HolyInt (`__has_key`). |
 | `remove_key(d, key)` | removed value | `Anathema: Diptych has no key …` if absent (`__remove_key`). |
 | `get_or(d, key, fallback)` | value | `d[key]` if present, else `fallback`. |
 
