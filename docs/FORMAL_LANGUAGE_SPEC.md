@@ -75,6 +75,9 @@ The following tokens are reserved as language keywords and MUST NOT be parsed as
 - write
 - Verily
 - Nay
+- and
+- or
+- not
 
 ## 3. Formal EBNF Grammar
 
@@ -107,7 +110,10 @@ TraditionStmt   = "tradition" , StringLit , [ "as" , Identifier ] , ";" ;
                   (* StringLit "std:" Name names a bundled canon book, Name = [a-z][a-z0-9_]* ;
                      any other StringLit is a path relative to the importing file *)
 ChantStmt       = "chant" , Expr , Block , "amen" ;
-DiscernStmt     = "discern" , "(" , Expr , ")" , Block , "otherwise" , Block , "amen" ;
+DiscernStmt     = "discern" , "(" , Expr , ")" , Block , [ OtherwiseClause ] , "amen" ;
+OtherwiseClause = "otherwise" , Block
+                | "otherwise" , "discern" , "(" , Expr , ")" , Block , [ OtherwiseClause ] ;
+                  (* a chained "otherwise discern" shares the single closing "amen" *)
 VigilStmt       = "vigil" , Block , "confess" , Identifier , Block , "amen" ;
 MysteryDefStmt  = "mystery" , Identifier , "(" , [ Params ] , ")" ,
                   [ "->" , TypeName ] , Block , "amen" ;
@@ -127,7 +133,11 @@ CaseClause      = "aspect" , Pattern , ":" , CaseBody ;
 CaseBody        = Block | Statement ;
 Pattern         = "_" | Expr ;
 
-Expr            = Equality ;
+Expr            = Disjunction ;
+Disjunction     = Conjunction , { "or" , Conjunction } ;
+Conjunction     = Negation , { "and" , Negation } ;
+Negation        = "not" , Negation
+                | Equality ;
 Equality        = Comparison , { ("is" | "is" , "not") , Comparison } ;
 Comparison      = Sum , { ("<" | ">" | "<=" | ">=") , Sum } ;
 Sum             = Product , { ("+" | "-") , Product } ;
@@ -135,12 +145,13 @@ Product         = Unary , { ("*" | "/" | "%") , Unary } ;
 Unary           = "-" , Unary
                 | "transfigure" , Expr , "into" , TypeName
                 | "supplicate" , Expr
-                | Call ;
+                | Access ;
 
-Call            = Access
-                | Identifier , "(" , [ Args ] , ")" ;
-
-Access          = Atom , { ("." , Identifier) | ("[" , Expr , "]") } ;
+Access          = Primary , { ("." , Identifier , "(" , [ Args ] , ")")
+                            | ("." , Identifier)
+                            | ("[" , Expr , "]") } ;
+Primary         = Identifier , "(" , [ Args ] , ")"      (* named call *)
+                | Atom ;
 Mutable         = Identifier
                 | Mutable , "." , Identifier
                 | Mutable , "[" , Expr , "]" ;
@@ -168,13 +179,16 @@ StringLit       = '"' , { StringChar } , '"' ;
 
 From highest binding to lowest:
 
-1. Postfix access: . and []
-2. Named call: f(args)
-3. Unary: -, transfigure ... into ..., supplicate ...
-4. Multiplicative: * / %
-5. Additive: + -
-6. Relational: < > <= >=
-7. Equality: is, is not
+1. Postfix: named call f(args), member call x.f(args), access . and []
+   (postfix forms chain left to right: `Monks.make("A").name`, `names()[0]`)
+2. Unary: -, transfigure ... into ..., supplicate ...
+3. Multiplicative: * / %
+4. Additive: + -
+5. Relational: < > <= >=
+6. Equality: is, is not
+7. Logical negation: not
+8. Conjunction: and
+9. Disjunction: or
 
 Associativity:
 
@@ -185,6 +199,8 @@ Examples:
 
 - 2 + 3 * 4 parses as 2 + (3 * 4)
 - 9 - 3 - 2 parses as (9 - 3) - 2
+- not a is b parses as not (a is b)
+- a or b and c parses as a or (b and c)
 
 ## 5. Statement Termination Rules
 
@@ -276,6 +292,33 @@ For equality (is, is not):
   Numeric operands compare by value across the numeric family (`1 is 1.0` is `Verily`).
   Processions and icons compare element-wise under the same rule.
 - `contemplate` patterns match using this same equality.
+
+For logical operators (and, or, not):
+
+- Every evaluated operand MUST be Bool; any other operand is a type error
+  ("'and' expects Bool operands, got HolyInt").
+- Result type -> Bool.
+- `and` and `or` short-circuit left to right: the right operand is evaluated only when the
+  left operand does not decide the result (`Nay and e` and `Verily or e` never evaluate `e`).
+
+Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
+
+## 6.4.1 Conditional Chains
+
+- `discern (c) B amen` without `otherwise` executes B when c is Verily and does nothing otherwise.
+- `discern (c1) B1 otherwise discern (c2) B2 ... otherwise Bn amen` evaluates conditions in
+  order and executes only the block of the first condition that is Verily; the final
+  `otherwise` block, if present, runs when none is.
+
+## 6.4.2 Member Calls
+
+- `x.f(args)` reads member `f` of `x` with the same rules as attribute access (underscore
+  members are forbidden) and calls it. The usual case is a function exported by an alias
+  import: `tradition "std:numeri" as Numeri; Numeri.max(1, 2);`.
+- Only Logos aggregates (alias namespaces and icon/aggregate values) have callable members,
+  and only Logos functions are callable through them; members of other values (Procession,
+  Text, functions, host objects) are never callable.
+- Calling a member that is not callable is a runtime error naming the member.
 
 ## 6.5 Icon Typing: Nominal Schema with Closed Record Behavior
 
@@ -372,6 +415,12 @@ Non-guarantees:
 - Program halts (`depart` / `__sys_exit`) are not faults and are never intercepted.
 - Runtime faults carry the source file, line and column of the innermost failing construct
   when known.
+
+## 7.6 Syntax Errors
+
+- A program the grammar rejects is not executed. Implementations SHOULD report the file,
+  line and column of the offending token, what was found, and the tokens that could have
+  appeared there (the reference implementation prefixes these messages `Syntax Heresy:`).
 
 ## 8. Implementation Notes (Informative)
 

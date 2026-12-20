@@ -31,6 +31,8 @@ class OpCode(Enum):
     DIV = auto()
     MOD = auto()
     NEG = auto()
+    NOT = auto()
+    ASSERT_BOOL = auto()
 
     EQ = auto()
     NE = auto()
@@ -179,19 +181,39 @@ class BytecodeCompiler:
 
         condition = self._require_tree_child(node, 0)
         then_block = self._require_tree_child(node, 1)
-        else_block = self._require_tree_child(node, 2)
+        # None (no `otherwise`), a block, or a chained `otherwise discern`.
+        otherwise = node.children[2]
 
         self._compile_expr(condition)
         jump_false_idx = self._emit(OpCode.JUMP_IF_FALSE, -1)
         self._compile_statement(then_block)
+
+        if otherwise is None:
+            self._patch(jump_false_idx, len(self._instructions))
+            return
+        if not isinstance(otherwise, Tree):
+            raise BytecodeUnsupported("Unexpected token in otherwise clause.")
+
         jump_end_idx = self._emit(OpCode.JUMP, -1)
+        self._patch(jump_false_idx, len(self._instructions))
+        self._compile_statement(otherwise)
+        self._patch(jump_end_idx, len(self._instructions))
 
-        else_start = len(self._instructions)
-        self._patch(jump_false_idx, else_start)
-        self._compile_statement(else_block)
-
-        end = len(self._instructions)
-        self._patch(jump_end_idx, end)
+    def _compile_logical(self, node: Tree[Any]) -> None:
+        """Short-circuit ``and``/``or``: the right operand runs only when it decides."""
+        operator = "and" if node.data == "and_op" else "or"
+        self._compile_expr(self._require_tree_child(node, 0))
+        self._emit(OpCode.ASSERT_BOOL, operator)
+        if operator == "or":
+            self._emit(OpCode.NOT)
+        # Stack top is now "left decides nothing": False for `and`-left-false / `or`-left-true.
+        jump_short_idx = self._emit(OpCode.JUMP_IF_FALSE, -1)
+        self._compile_expr(self._require_tree_child(node, 1))
+        self._emit(OpCode.ASSERT_BOOL, operator)
+        jump_end_idx = self._emit(OpCode.JUMP, -1)
+        self._patch(jump_short_idx, len(self._instructions))
+        self._emit(OpCode.PUSH_CONST, operator == "or")
+        self._patch(jump_end_idx, len(self._instructions))
 
     def _compile_chant(self, node: Tree[Any]) -> None:
         if len(node.children) != 2:
@@ -260,6 +282,16 @@ class BytecodeCompiler:
         if rule == "neg":
             self._compile_expr(self._require_tree_child(node, 0))
             self._emit(OpCode.NEG)
+            return
+
+        if rule in {"and_op", "or_op"}:
+            self._compile_logical(node)
+            return
+
+        if rule == "not_op":
+            self._compile_expr(self._require_tree_child(node, 0))
+            self._emit(OpCode.ASSERT_BOOL, "not")
+            self._emit(OpCode.NOT)
             return
 
         if rule == "call":
@@ -425,6 +457,18 @@ class BytecodeVM:
                 if val_t not in TypeCanon.NUMERIC:
                     raise LogosError(f"Canon Error: Unary '-' expects numeric type, got {val_t}.")
                 stack.append(-val)
+                ip += 1
+                continue
+
+            if opcode == OpCode.ASSERT_BOOL:
+                if not stack:
+                    raise LogosError("Schism: VM stack underflow during ASSERT_BOOL.")
+                interp._require_bool(stack[-1], cast(str, instruction.arg))
+                ip += 1
+                continue
+
+            if opcode == OpCode.NOT:
+                stack.append(not self._pop(stack, opcode))
                 ip += 1
                 continue
 

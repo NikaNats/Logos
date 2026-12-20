@@ -4,7 +4,7 @@ import sys
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from .exceptions import LogosError, SecurityError
-from .grammar import create_parser
+from .grammar import parse_source
 from .models import ModuleFunction, SecurityContext, UserFunction
 
 if TYPE_CHECKING:
@@ -146,7 +146,7 @@ class ModuleManager:
             )
             child_interp._current_file = resolved_path
             module.interpreter = child_interp
-            tree = create_parser().parse(source)
+            tree = parse_source(source, source_file=resolved_path)
             child_interp.visit(tree)
 
             # Fill the Module object handed out to any cyclic importer, in place.

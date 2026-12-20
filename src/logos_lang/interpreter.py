@@ -217,7 +217,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
         self._enforce_value_type(cond_val, "Bool", context="discern condition")
         if cond_val:
             return self.visit(tree.children[1])
-        return self.visit(tree.children[2])
+        otherwise = tree.children[2] if len(tree.children) > 2 else None
+        if otherwise is None:
+            return None
+        # Either an `otherwise` block or a chained `otherwise discern`.
+        return self.visit(otherwise)
 
     def chant(self, tree: Any) -> Any:
         condition, body = tree.children
@@ -332,10 +336,29 @@ class LogosInterpreter(Interpreter[Any, Any]):
         args = [self.visit(c) for c in args_node.children] if args_node else []
         return self._call_by_name(func_name, args)
 
+    def method_call(self, tree: Any) -> Any:
+        """``receiver.name(args)``: call a function stored on a module alias or aggregate."""
+        receiver = self.visit(tree.children[0])
+        name = str(tree.children[1])
+        # Only Logos aggregates (module aliases, icons) have callable members. Host values
+        # such as lists, strings or function objects expose Python methods that must never
+        # become callable from Logos code (`xs.append`, `"…".format`, `f.body…`).
+        if not isinstance(receiver, dict):
+            actual = TypeCanon.get_type_of_value(receiver)
+            raise LogosError(f"Anathema: {actual} has no callable member '{name}'.")
+        spirit = self._read_attr(receiver, name)
+        if not isinstance(spirit, (UserFunction, ModuleFunction, ForeignFunction)):
+            raise LogosError(f"Anathema: '{name}' is not callable.")
+        args_node = tree.children[2] if len(tree.children) > 2 else None
+        args = [self.visit(c) for c in args_node.children] if args_node else []
+        return self._call_value(spirit, args, name)
+
     def _call_by_name(self, func_name: str, args: List[Any]) -> Any:
         """Single call path for both engines (the VM's CALL opcode delegates here)."""
-        spirit = self.scope.get(func_name)
+        return self._call_value(self.scope.get(func_name), args, func_name)
 
+    def _call_value(self, spirit: Any, args: List[Any], func_name: str) -> Any:
+        """Invoke any callable Logos value; ``func_name`` is used only in messages."""
         if isinstance(spirit, ModuleFunction):
             return self._invoke_module_function(spirit, args)
 
@@ -714,6 +737,29 @@ class LogosInterpreter(Interpreter[Any, Any]):
         if val_t not in TypeCanon.NUMERIC:
             raise LogosError(f"Canon Error: Unary '-' expects numeric type, got {val_t}.")
         return -val
+
+    # --- Logic (short-circuit; operands must be Bool) ---
+
+    def _require_bool(self, value: Any, operator: str) -> bool:
+        if not isinstance(value, bool):
+            actual = TypeCanon.get_type_of_value(value)
+            raise LogosError(
+                f"Canon Error: '{operator}' expects Bool operands, got {actual} ({value})."
+            )
+        return value
+
+    def and_op(self, t: Any) -> bool:
+        if not self._require_bool(self.visit(t.children[0]), "and"):
+            return False
+        return self._require_bool(self.visit(t.children[1]), "and")
+
+    def or_op(self, t: Any) -> bool:
+        if self._require_bool(self.visit(t.children[0]), "or"):
+            return True
+        return self._require_bool(self.visit(t.children[1]), "or")
+
+    def not_op(self, t: Any) -> bool:
+        return not self._require_bool(self.visit(t.children[0]), "not")
 
     def eq(self, t: Any) -> bool:
         return TypeCanon.values_equal(self.visit(t.children[0]), self.visit(t.children[1]))

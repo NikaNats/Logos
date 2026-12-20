@@ -89,27 +89,3 @@ mystery ask_int(prompt: Text) -> HolyInt {
     } amen
 } amen
 
-// ==========================================
-// IV. THE BOOK OF LOGIC (Boolean Helpers)
-// ==========================================
-
-mystery not(b: Bool) -> Bool {
-    contemplate (b) {
-        aspect Verily: offer Nay;
-        aspect Nay:    offer Verily;
-    } amen
-} amen
-
-mystery and(a: Bool, b: Bool) -> Bool {
-    contemplate (a) {
-        aspect Verily: offer b;
-        aspect Nay:    offer Nay;
-    } amen
-} amen
-
-mystery or(a: Bool, b: Bool) -> Bool {
-    contemplate (a) {
-        aspect Verily: offer Verily;
-        aspect Nay:    offer b;
-    } amen
-} amen

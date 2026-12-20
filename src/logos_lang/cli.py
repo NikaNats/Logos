@@ -34,7 +34,7 @@ from logos_lang import (
     UserFunction,
     WasiArtifact,
     WasiExecutionBridge,
-    create_parser,
+    parse_source,
 )
 
 __all__ = [
@@ -69,7 +69,6 @@ def run_repl(interpreter: LogosInterpreter) -> None:  # pragma: no cover
     """Launch the interactive Logos confessional (REPL)."""
     print("☩ Logos Interactive Confessional v2.0 ☩")
     print("☩ Type 'silence;' to pass, 'exit' to depart.")
-    parser = create_parser(start="statement")
     while True:
         try:
             text = interpreter.io.read_input(">> ").strip()
@@ -77,7 +76,7 @@ def run_repl(interpreter: LogosInterpreter) -> None:  # pragma: no cover
                 continue
             if text in ("exit", "quit", "depart(0);"):
                 break
-            tree = parser.parse(text)
+            tree = parse_source(text, start="statement")
             result = interpreter.visit(tree)
             if isinstance(result, ReturnValue):
                 result = result.value
@@ -269,7 +268,7 @@ def main() -> None:
 
     try:
         source = Path(entry_path).read_text(encoding="utf-8")
-        tree = create_parser().parse(source)
+        tree = parse_source(source, source_file=entry_path)
 
         bytecode_output_path = args.emit_bytecode or ""
         compiled_program: Any = None
