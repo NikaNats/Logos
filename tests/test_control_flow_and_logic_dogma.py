@@ -198,7 +198,7 @@ class AliasCallDogmaTests(unittest.TestCase):
             "inscribe xs = [1];\nxs.append(2);\n": "Procession has no callable member 'append'",
             'proclaim "{0}".format(1);\n': "Text has no callable member 'format'",
             "mystery f() { offer 1; } amen\ninscribe g = f;\ng.body.children.clear();\n": (
-                "has no callable member 'clear'"
+                "Attribute access forbidden"
             ),
         }
         for source, fragment in cases.items():

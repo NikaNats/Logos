@@ -46,6 +46,11 @@ def _is_within(root: str, path: str) -> bool:
         return False
 
 
+def _owned_by(value: Any, interpreter: Any) -> bool:
+    """A user function whose globals live in ``interpreter``."""
+    return isinstance(value, UserFunction) and value.owner in (None, interpreter)
+
+
 class Module:
     def __init__(
         self,
@@ -71,10 +76,13 @@ class Module:
                 and v is self.interpreter._builtin_snapshot[k]
             ):
                 continue
-            if isinstance(v, UserFunction):
-                if k not in self.exports or not isinstance(self.exports[k], ModuleFunction):
+            if _owned_by(v, self.interpreter):
+                current = self.exports.get(k)
+                if not (isinstance(current, ModuleFunction) and current.func is v):
                     self.exports[k] = ModuleFunction(v, self.interpreter, self.exports)
             else:
+                # Includes functions owned by another interpreter (e.g. a main-program
+                # callback stored by the module): they keep running against their own globals.
                 self.exports[k] = v
 
     def __getitem__(self, key: str) -> Any:
@@ -154,9 +162,9 @@ class ModuleManager:
             for k, v in child_interp.scope.globals.items():
                 if k in child_interp._builtin_snapshot and v is child_interp._builtin_snapshot[k]:
                     continue
-                exports[k] = ModuleFunction(v, child_interp, exports) if isinstance(
-                    v, UserFunction
-                ) else v
+                exports[k] = (
+                    ModuleFunction(v, child_interp, exports) if _owned_by(v, child_interp) else v
+                )
             module.types = dict(child_interp._global_types)
             module.icons = dict(child_interp._icons)
             self._modules[resolved_path] = module

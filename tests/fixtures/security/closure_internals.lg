@@ -1,0 +1,19 @@
+// A closure's captured frames, types and owner are runtime internals.
+mystery make_counter() {
+    inscribe count = 0;
+    offer mystery () { amend count = count + 1; offer count; } amen;
+} amen
+inscribe c = make_counter();
+vigil {
+    amend c.closure_frames[0].count = 999;
+    proclaim "HERESY: captured frame rewritten";
+} confess sin { proclaim "Denied frames: " + sin; } amen
+vigil {
+    inscribe host = c.owner;
+    proclaim "HERESY: interpreter reached";
+} confess sin { proclaim "Denied owner: " + sin; } amen
+vigil {
+    inscribe ast = c.body;
+    proclaim "HERESY: body reached";
+} confess sin { proclaim "Denied body: " + sin; } amen
+proclaim c();

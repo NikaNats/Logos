@@ -35,6 +35,22 @@ class SecurityTests(unittest.TestCase):
         self.assertIsNone(result.error)
         self.assertIn("Denied", result.stdout)
 
+    def test_host_methods_read_off_values_are_not_callable(self) -> None:
+        result = _execute_fixture("security/host_method_call.lg")
+        self.assertIsNone(result.error)
+        self.assertNotIn("HERESY", result.stdout)
+        self.assertIn("Denied: Anathema: 'push' is not callable.", result.stdout)
+        self.assertIn("Denied: Anathema: a Mystery value is not callable.", result.stdout)
+        self.assertTrue(result.stdout.rstrip().endswith("1"))  # the list was not mutated
+
+    def test_closure_internals_are_opaque(self) -> None:
+        result = _execute_fixture("security/closure_internals.lg")
+        self.assertIsNone(result.error)
+        self.assertNotIn("HERESY", result.stdout)
+        for part in ("frames", "owner", "body"):
+            self.assertIn(f"Denied {part}: Anathema: Attribute access forbidden", result.stdout)
+        self.assertTrue(result.stdout.rstrip().endswith("1"))  # counter state untouched
+
     def test_symlink_escape_blocked_with_realpath_enforcement(self) -> None:
         with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as outside:
             secret = Path(outside) / "secret.txt"

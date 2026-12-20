@@ -2,6 +2,7 @@ import ctypes
 import os
 import re
 import sys
+import weakref
 from typing import Any, Dict, List, Optional
 
 from lark import Tree
@@ -28,6 +29,24 @@ from .types import TypeCanon
 # უნიკალური Sentinel ობიექტი Pattern Matching-ისთვის
 WILDCARD_SENTINEL = object()
 
+# Type-frame marker for a local that shadows an outer binding without declaring a type.
+_UNTYPED = ""
+
+# Builtins registered by any interpreter (module interpreters have their own StdLib, so their
+# builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
+_HOST_BUILTINS: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def _is_host_builtin(value: Any) -> bool:
+    """True only for registered stdlib builtins, never for host methods read off values."""
+    if not callable(value):
+        return False
+    try:
+        return value in _HOST_BUILTINS
+    except TypeError:  # unhashable or not weak-referenceable, e.g. `xs.append`
+        return False
+
+
 class LogosInterpreter(Interpreter[Any, Any]):
     def __init__(
         self,
@@ -50,6 +69,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
         self.stdlib.register_into(self.scope)
         self._builtin_snapshot: Dict[str, Any] = dict(self.scope.globals)
+        for value in self._builtin_snapshot.values():
+            if callable(value):
+                _HOST_BUILTINS.add(value)
         self._recursion_depth = 0
         self._max_recursion = int(os.environ.get("LOGOS_MAX_RECURSION", "1000"))
         self._current_file = os.path.join(self.base_path, "__main__.lg")
@@ -184,11 +206,22 @@ class LogosInterpreter(Interpreter[Any, Any]):
         declared_type = str(tree.children[1]) if len(tree.children) == 3 else None
         expr_idx = 2 if declared_type is not None else 1
         val = self.visit(tree.children[expr_idx])
+        self._inscribe_value(name, declared_type, val)
+        return val
+
+    def _inscribe_value(self, name: str, declared_type: Optional[str], value: Any) -> None:
+        """Declare ``name`` in the innermost scope (shared by both engines).
+
+        An untyped ``inscribe`` that introduces a *new* local shadows any outer binding,
+        including its declared type, so the shadow is untyped. Re-inscribing a name in the
+        same scope keeps that scope's declared type.
+        """
         if declared_type is not None:
             self._declare_type(name, declared_type)
-        self._enforce_declared_type(name, val)
-        self.scope.declare(name, val)
-        return val
+        elif self.scope.stack and name not in self.scope.stack[-1]:
+            self._type_stack[-1][name] = _UNTYPED
+        self._enforce_declared_type(name, value)
+        self.scope.declare(name, value)
 
     def amend(self, tree: Any) -> None:
         target_node, value_node = tree.children
@@ -253,7 +286,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
             args_node = expr.children[1] if len(expr.children) > 1 else None
             args = [self.visit(c) for c in args_node.children] if args_node else []
             spirit = self.scope.get(func_name)
-            if isinstance(spirit, UserFunction):
+            if isinstance(spirit, UserFunction) and spirit.owner in (None, self):
                 return ReturnValue(TailCall(spirit, args))
         return ReturnValue(self.visit(expr))
 
@@ -289,30 +322,40 @@ class LogosInterpreter(Interpreter[Any, Any]):
         name = str(tree.children[0])
         if not self._re_func.fullmatch(name):
             raise LogosError(f"Canon Error: Mystery name '{name}' must be snake_case.")
-        idx = 1
+        self.scope.declare(name, self._build_function(name, tree.children[1:]))
+
+    def mystery_expr(self, tree: Any) -> UserFunction:
+        """An anonymous ``mystery (params) { … } amen`` evaluates to a closure."""
+        return self._build_function("anonymous", tree.children)
+
+    def _build_function(self, name: str, parts: List[Any]) -> UserFunction:
+        """Build a function from ``[params?, return_type?, body]``, closing over the
+        current local frames (lexical scoping)."""
+        idx = 0
+        tree_children = parts
         params = []
         param_types: Dict[str, Optional[str]] = {}
-        if idx < len(tree.children) and getattr(tree.children[idx], "data", "") == "params":
-            for p in tree.children[idx].children:
+        if idx < len(tree_children) and getattr(tree_children[idx], "data", "") == "params":
+            for p in tree_children[idx].children:
                 p_name = str(p.children[0])
                 p_type = str(p.children[1]) if len(p.children) > 1 else None
                 params.append(p_name)
                 param_types[p_name] = p_type
             idx += 1
         return_type = None
-        if idx < len(tree.children) and getattr(tree.children[idx], "type", "") == "NAME":
-            return_type = str(tree.children[idx])
+        if idx < len(tree_children) and getattr(tree_children[idx], "type", "") == "NAME":
+            return_type = str(tree_children[idx])
             idx += 1
-        body = tree.children[idx]
-        self.scope.declare(
+        body = tree_children[idx]
+        return UserFunction(
             name,
-            UserFunction(
-                name,
-                params,
-                body,
-                param_types=param_types,
-                return_type=return_type,
-            ),
+            params,
+            body,
+            param_types=param_types,
+            return_type=return_type,
+            closure_frames=list(self.scope.stack),
+            closure_types=list(self._type_stack),
+            owner=self,
         )
 
     def apocrypha(self, tree: Any) -> None:
@@ -353,12 +396,35 @@ class LogosInterpreter(Interpreter[Any, Any]):
         args = [self.visit(c) for c in args_node.children] if args_node else []
         return self._call_value(spirit, args, name)
 
+    def call_value(self, tree: Any) -> Any:
+        """``expr(args)``: call the function an expression evaluates to, e.g. ``make()(2)``."""
+        spirit = self.visit(tree.children[0])
+        if not isinstance(
+            spirit, (UserFunction, ModuleFunction, ForeignFunction)
+        ) and not _is_host_builtin(spirit):
+            actual = TypeCanon.get_type_of_value(spirit)
+            raise LogosError(f"Anathema: a {actual} value is not callable.")
+        args_node = tree.children[1] if len(tree.children) > 1 else None
+        args = [self.visit(c) for c in args_node.children] if args_node else []
+        name = spirit.name if isinstance(spirit, UserFunction) else "expression"
+        return self._call_value(spirit, args, name)
+
     def _call_by_name(self, func_name: str, args: List[Any]) -> Any:
         """Single call path for both engines (the VM's CALL opcode delegates here)."""
         return self._call_value(self.scope.get(func_name), args, func_name)
 
     def _call_value(self, spirit: Any, args: List[Any], func_name: str) -> Any:
         """Invoke any callable Logos value; ``func_name`` is used only in messages."""
+        owner = spirit.owner if isinstance(spirit, UserFunction) else None
+        if owner is not None and owner is not self:
+            # Defined in another interpreter (a closure returned by a module, or a main-
+            # program function passed into one): run it against its own globals.
+            module = owner.module_manager._modules.get(owner._current_file)
+            if module is not None and module.interpreter is owner:
+                spirit = ModuleFunction(spirit, owner, module.exports)
+            else:
+                return owner._call_value(spirit, args, func_name)
+
         if isinstance(spirit, ModuleFunction):
             return self._invoke_module_function(spirit, args)
 
@@ -371,7 +437,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 return self._invoke_user_function(spirit, args)
             if isinstance(spirit, ForeignFunction):
                 return self._invoke_foreign_function(spirit, args)
-            if callable(spirit):
+            # Of host callables, only the registered builtins may run: a host method read
+            # off a value (`inscribe push = xs.append;`) must never become callable.
+            if _is_host_builtin(spirit):
                 return spirit(*args)
             raise LogosError(f"Anathema: '{func_name}' is not callable.")
         except RecursionError as e:
@@ -403,47 +471,58 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 module.sync_exports()
 
     def _invoke_user_function(self, func: UserFunction, args: List[Any]) -> Any:
+        """Call a Logos function with lexical scoping.
+
+        The body runs on the frames the function closed over plus a fresh frame for its
+        parameters, never on the caller's frames, so a callee cannot see the caller's
+        locals. The caller's frames are restored afterwards, including on errors.
+        Tail calls (``offer f(...)``) are trampolined without growing the host stack.
+        """
         current_func = func
         current_args = args
         tail_hops = 0
         tail_limit = max(int(os.environ.get("LOGOS_MAX_TCO", "1000000")), self._max_recursion * 100)
 
-        while True:
-            if len(current_args) != len(current_func.params):
-                raise LogosError(
-                    f"Invocation Error: {current_func.name} expects {len(current_func.params)} args."
-                )
-            if tail_hops > tail_limit:
-                raise LogosError("Pride: Tail-call loop exceeded recursion policy.")
-
-            for p_name, arg_val in zip(current_func.params, current_args):
-                p_type = current_func.param_types.get(p_name)
-                if p_type:
-                    self._enforce_value_type(
-                        arg_val, p_type, context=f"{current_func.name} param '{p_name}'"
+        saved_frames = self.scope.stack
+        saved_types = self._type_stack
+        try:
+            while True:
+                if len(current_args) != len(current_func.params):
+                    raise LogosError(
+                        f"Invocation Error: {current_func.name} expects "
+                        f"{len(current_func.params)} args."
                     )
+                if tail_hops > tail_limit:
+                    raise LogosError("Pride: Tail-call loop exceeded recursion policy.")
 
-            self.scope.push_frame(dict(zip(current_func.params, current_args)))
-            self._type_stack.append({})
-            popped = False
+                for p_name, arg_val in zip(current_func.params, current_args):
+                    p_type = current_func.param_types.get(p_name)
+                    if p_type:
+                        self._enforce_value_type(
+                            arg_val, p_type, context=f"{current_func.name} param '{p_name}'"
+                        )
 
-            try:
+                self.scope.stack = [
+                    *current_func.closure_frames,
+                    dict(zip(current_func.params, current_args)),
+                ]
+                # Parameters shadow outer names, including their declared types.
+                self._type_stack = [
+                    *current_func.closure_types,
+                    {
+                        p_name: current_func.param_types.get(p_name) or _UNTYPED
+                        for p_name in current_func.params
+                    },
+                ]
+
                 result = self.visit(current_func.body)
-                
+
                 if isinstance(result, ReturnValue):
                     if isinstance(result.value, TailCall):
-                        next_func = result.value.func
-                        next_args = result.value.args
-                        
                         tail_hops += 1
-                        self._type_stack.pop()
-                        self.scope.pop_frame()
-                        popped = True
-                        
-                        current_func = next_func
-                        current_args = next_args
+                        current_func = result.value.func
+                        current_args = result.value.args
                         continue
-                    
                     res_val = result.value
                 else:
                     res_val = result
@@ -453,10 +532,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
                         res_val, current_func.return_type, context=f"{current_func.name} return"
                     )
                 return res_val
-            finally:
-                if not popped:
-                    self._type_stack.pop()
-                    self.scope.pop_frame()
+        finally:
+            self.scope.stack = saved_frames
+            self._type_stack = saved_types
 
     def _invoke_foreign_function(self, func: ForeignFunction, args: List[Any]) -> Any:
         if func.argtypes and len(args) != len(func.argtypes):
@@ -557,7 +635,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
     def _declare_type(self, name: str, type_name: str) -> None:
         target = self._type_stack[-1] if self._type_stack else self._global_types
         existing = target.get(name)
-        if existing is not None and existing != type_name:
+        if existing and existing != type_name:
             raise LogosError(
                 f"Canon Error: '{name}' was already declared as {existing}, cannot redeclare as {type_name}."
             )
@@ -566,7 +644,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
     def _lookup_declared_type(self, name: str) -> Optional[str]:
         for frame in reversed(self._type_stack):
             if name in frame:
-                return frame[name]
+                return frame[name] or None  # _UNTYPED marks an untyped shadow
         return self._global_types.get(name)
 
     def _enforce_declared_type(self, name: str, value: Any) -> None:
@@ -621,9 +699,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
     @staticmethod
     def _read_attr(obj: Any, name: str) -> Any:
         """Guarded attribute read shared by expression access and mutation targets."""
-        if isinstance(obj, (ModuleFunction, ScopeManager, LogosInterpreter)) or name.startswith(
-            "_"
-        ):
+        # Function values are opaque: their captured frames, owner and body are runtime
+        # internals that Logos code must not read or (through the result) mutate.
+        if isinstance(
+            obj, (UserFunction, ModuleFunction, ForeignFunction, ScopeManager, LogosInterpreter)
+        ) or name.startswith("_"):
             raise LogosError("Anathema: Attribute access forbidden on this spirit.")
         if isinstance(obj, dict):
             if "__icon__" in obj and name not in obj:

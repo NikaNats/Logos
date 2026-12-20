@@ -65,6 +65,7 @@ logos                 # interactive REPL (type `exit` to leave)
 | `chant c { } amen` | while |
 | `contemplate (x) { aspect 1: …; aspect _: …; } amen` | match |
 | `mystery f(a: Text) -> Bool { offer …; } amen` | function / return |
+| `mystery (x) { offer x * 2; } amen`, `make_adder(1)(2)` | anonymous function, closures (lexical scope) |
 | `icon Name { field: Type; } amen`, `write Name { field = … }` | struct type / instance |
 | `vigil { } confess err { } amen` | try / catch |
 | `transfigure x into Text` | cast |
