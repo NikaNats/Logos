@@ -39,8 +39,11 @@ class SecurityTests(unittest.TestCase):
         result = _execute_fixture("security/host_method_call.lg")
         self.assertIsNone(result.error)
         self.assertNotIn("HERESY", result.stdout)
-        self.assertIn("Denied: Anathema: 'push' is not callable.", result.stdout)
-        self.assertIn("Denied: Anathema: a Mystery value is not callable.", result.stdout)
+        self.assertEqual(
+            result.stdout.count("Denied: Anathema: Procession has no attribute 'append'."), 2
+        )
+        self.assertIn("Denied: Anathema: Text has no attribute 'upper'.", result.stdout)
+        self.assertNotIn("built-in method", result.stdout)
         self.assertTrue(result.stdout.rstrip().endswith("1"))  # the list was not mutated
 
     def test_closure_internals_are_opaque(self) -> None:

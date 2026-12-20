@@ -43,8 +43,29 @@ def _is_write_protected(path: str) -> bool:
     return False
 
 
+def _whole(value: Any, mystery: str) -> int:
+    """Lenient integer argument (accepts what ``int()`` accepts, as before), but a value
+    that cannot be one is a LogosError naming the mystery, not a raw host exception."""
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise LogosError(
+            f"Canon Error: {mystery} expects a whole number, got {_type_name(value)}."
+        ) from None
+
+
 def _exit(code: Any) -> None:
-    raise LogosExit(int(code))
+    raise LogosExit(_whole(code, "depart"))
+
+
+def _sleep(ms: Any) -> None:
+    try:
+        seconds = float(ms) / 1000.0
+    except (TypeError, ValueError, OverflowError):
+        raise LogosError(f"Canon Error: rest expects milliseconds, got {_type_name(ms)}.") from None
+    if not seconds >= 0:  # also rejects NaN
+        raise LogosError("Canon Error: rest expects a non-negative number of milliseconds.")
+    time.sleep(seconds)
 
 
 # --- Collection and text builtins -------------------------------------------------------
@@ -172,7 +193,7 @@ class StdLib:
         # Backward-compatible aliases used by canonical .lg modules.
         scope.register_builtin("__sys_time", now_fn)
         scope.register_builtin("__sys_env", env_fn)
-        scope.register_builtin("__sys_sleep", lambda ms: time.sleep(float(ms) / 1000.0))
+        scope.register_builtin("__sys_sleep", _sleep)
         scope.register_builtin("__sys_exit", _exit)
         scope.register_builtin("__sys_open", self._open)
         scope.register_builtin("__sys_close", self._close)
@@ -243,12 +264,12 @@ class StdLib:
             handle.close()
 
     def _close(self, fd: int) -> None:
-        f = self._fds.pop(int(fd), None)
+        f = self._fds.pop(_whole(fd, "close_scroll"), None)
         if f:
             f.close()
 
     def _write(self, fd: int, content: str) -> bool:
-        f = self._fds.get(int(fd))
+        f = self._fds.get(_whole(fd, "write_line"))
         if f:
             f.write(str(content))
             f.flush()
@@ -256,16 +277,17 @@ class StdLib:
         return False
 
     def _read(self, fd: int, length: int) -> str:
-        f = self._fds.get(int(fd))
+        f = self._fds.get(_whole(fd, "read_passage"))
+        n = _whole(length, "read_passage")
         if not f:
             return ""
-        return f.read() if int(length) < 0 else f.read(int(length))
+        return f.read() if n < 0 else f.read(n)
 
     @staticmethod
     def _passage(text: Any, start: int, length: int) -> str:
         s = str(text)
-        i = int(start)
-        n = int(length)
+        i = _whole(start, "passage")
+        n = _whole(length, "passage")
         if n <= 0:
             return ""
         if i < 0:
@@ -278,13 +300,13 @@ class StdLib:
 
     @staticmethod
     def _append[T](lst: list[T], item: T) -> list[T]:
-        lst.append(item)
+        _procession(lst, "append").append(item)
         return lst
 
     @staticmethod
     def _extract[T](lst: list[T]) -> T | None:
-        return lst.pop() if lst else None
+        return lst.pop() if _procession(lst, "extract") else None
 
     @staticmethod
     def _purge[T](lst: list[T]) -> None:
-        lst.clear()
+        _procession(lst, "purge").clear()

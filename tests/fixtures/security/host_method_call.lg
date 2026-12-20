@@ -1,7 +1,7 @@
-// A host method read off a value must never be callable from Logos code.
+// A host method must never be readable, let alone callable, from Logos code.
 inscribe xs = [1];
-inscribe push = xs.append;
 vigil {
+    inscribe push = xs.append;
     push(5);
     proclaim "HERESY: host method invoked";
 } confess sin {
@@ -10,6 +10,12 @@ vigil {
 vigil {
     (xs.append)(6);
     proclaim "HERESY: host method invoked";
+} confess sin {
+    proclaim "Denied: " + sin;
+} amen
+vigil {
+    proclaim "abc".upper;
+    proclaim "HERESY: host attribute read";
 } confess sin {
     proclaim "Denied: " + sin;
 } amen

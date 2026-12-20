@@ -53,6 +53,7 @@ Signature:
 Contract:
 
 - Sleeps for `ms / 1000` seconds.
+- A non-numeric or negative `ms` raises `Canon Error: rest expects ...`.
 
 Complexity:
 
@@ -477,6 +478,10 @@ Signature:
 Contract:
 
 - In-place append; returns mutated list.
+- `xs` that is not a Procession raises `Canon Error: append expects a Procession, ...`
+  (likewise `extract` and `purge`). Whole-number arguments of `passage`, `read_passage`,
+  `close_scroll` and `depart` that cannot be converted raise a `Canon Error` naming the
+  mystery instead of a host exception.
 
 Complexity:
 
