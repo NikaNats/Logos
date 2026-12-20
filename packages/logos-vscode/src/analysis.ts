@@ -377,6 +377,11 @@ export function inferType(expression: string): string | null {
     return writeIconMatch[1] ?? null;
   }
 
+  // An anonymous `mystery (…) { … } amen` is a function value.
+  if (/^mystery\s*\(/.test(expr) && /\bamen$/.test(expr)) {
+    return "Mystery";
+  }
+
   const outer = topLevel(expr);
   if (/^transfigure\b/.test(outer)) {
     const castMatch = /\binto\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(outer);

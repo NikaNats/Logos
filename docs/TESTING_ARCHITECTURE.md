@@ -21,6 +21,16 @@ This document maps production-hardening test domains to concrete suites in this 
   - Alias member calls (`Numeri.max(...)`), call chaining and member-call error paths.
   - `parse_source` syntax errors: location, readable expectations, missing-`;` hint.
 
+### 1.2) Lexical scoping and closures
+
+- File: `tests/test_lexical_scope_dogma.py`
+- Coverage:
+  - Callees cannot read or amend caller locals; globals stay visible; untyped shadows.
+  - Closures (independent counters, later writes, per-iteration captures), anonymous
+    mysteries, calling returned values, tail calls through closures.
+  - Cross-module closures keep their defining file's globals in both directions.
+  - Every run asserts no frames leak (`scope.stack` and `_type_stack` end empty).
+
 ## 2) AST-Aware Property-Based Testing
 
 - File: `tests/fuzz/test_fuzz_parser.py`

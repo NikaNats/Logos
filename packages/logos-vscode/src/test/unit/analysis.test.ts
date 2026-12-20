@@ -177,6 +177,16 @@ suite("computeInlayHints / inferType", () => {
     );
   });
 
+  test("anonymous mysteries are function values", () => {
+    assert.strictEqual(inferType("mystery (x) { offer x; } amen"), "Mystery");
+    assert.strictEqual(inferType("mystery () -> HolyInt { offer 1; } amen"), "Mystery");
+    assert.strictEqual(inferType("mystery_count + 1"), null);
+    assert.deepStrictEqual(
+      computeDiagnostics("inscribe f: Mystery = mystery (x) { offer x; } amen;"),
+      []
+    );
+  });
+
   test("indexing or combining processions is not itself a Procession", () => {
     assert.strictEqual(inferType("[1][0]"), null);
     assert.strictEqual(inferType("[1] + [2]"), null);

@@ -40,6 +40,7 @@ class SecurityTests(unittest.TestCase):
         self.assertIsNone(result.error)
         self.assertNotIn("HERESY", result.stdout)
         self.assertIn("Denied: Anathema: 'push' is not callable.", result.stdout)
+        self.assertIn("Denied: Anathema: a Mystery value is not callable.", result.stdout)
         self.assertTrue(result.stdout.rstrip().endswith("1"))  # the list was not mutated
 
     def test_symlink_escape_blocked_with_realpath_enforcement(self) -> None:

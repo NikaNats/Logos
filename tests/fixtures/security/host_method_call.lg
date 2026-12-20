@@ -7,4 +7,10 @@ vigil {
 } confess sin {
     proclaim "Denied: " + sin;
 } amen
+vigil {
+    (xs.append)(6);
+    proclaim "HERESY: host method invoked";
+} confess sin {
+    proclaim "Denied: " + sin;
+} amen
 proclaim measure(xs);

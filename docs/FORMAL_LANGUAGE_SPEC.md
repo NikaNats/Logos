@@ -149,7 +149,8 @@ Unary           = "-" , Unary
 
 Access          = Primary , { ("." , Identifier , "(" , [ Args ] , ")")
                             | ("." , Identifier)
-                            | ("[" , Expr , "]") } ;
+                            | ("[" , Expr , "]")
+                            | ("(" , [ Args ] , ")") } ;   (* call the value: make()(2) *)
 Primary         = Identifier , "(" , [ Args ] , ")"      (* named call *)
                 | Atom ;
 Mutable         = Identifier
@@ -163,6 +164,8 @@ Atom            = NumberLit
                 | "Nay"
                 | "[" , [ Expr , { "," , Expr } ] , "]"
                 | "write" , TypeName , "{" , [ AssignList ] , "}"
+                | "mystery" , "(" , [ Params ] , ")" , [ "->" , TypeName ] , Block , "amen"
+                  (* anonymous mystery: a function value *)
                 | Identifier
                 | "(" , Expr , ")" ;
 
@@ -337,26 +340,52 @@ Assignment-level behavior:
 
 ## 7. Execution and Memory Model
 
-## 7.1 Environments and Scope
+## 7.1 Environments and Scope (lexical)
 
 Execution uses:
 
-- One global environment.
-- A stack of local frames for function invocation and block-scoped execution contexts (block statements push a local block frame).
+- One global environment per program file (each imported module has its own).
+- Local frames: a block pushes a frame for its body, and a function call runs in a fresh
+  frame for its parameters.
+
+Scoping is lexical. Every mystery (named or anonymous) captures the local frames that
+enclose its definition. A call runs the body on those captured frames plus a fresh
+parameter frame; the caller's local frames are not visible to the callee.
 
 Lookup rule:
 
-1. Search local frames from innermost to outermost.
-2. If not found, search globals.
+1. Search the current function's frames from innermost to outermost (its own blocks, its
+   parameter frame, then the frames it captured).
+2. If not found, search the globals of the file that defined the function.
 3. If absent, raise unknown symbol error.
+
+Closures:
+
+- Captured frames are shared, not copied: a closure sees later writes to captured
+  variables, and `amend` through a closure updates them for every holder.
+- Each execution of a block (for example each `chant` iteration) creates a fresh frame, so a
+  closure created in an iteration keeps that iteration's block variables.
+- A function keeps the globals of the file that defined it, also when it is called from
+  another file (a closure returned by a module, or a main-program function passed into one).
+
+Function values:
+
+- `mystery (params) -> Type { … } amen` evaluates to a function value. Named mysteries are
+  values too and can be stored, passed and returned.
+- Any expression whose value is a function can be called: `adder(10)(5)`, `fns[0]()`.
+- Calling a non-function value is a runtime error naming its type. Host methods read off
+  values (`xs.append`) are never callable.
 
 Declaration rule (inscribe):
 
-- Declares in current local block frame if one exists; otherwise in globals.
+- Declares in current local frame if one exists; otherwise in globals.
+- An untyped declaration that introduces a new local shadows any outer binding and its
+  declared type (the shadow is untyped). Re-declaring in the same frame keeps that frame's
+  declared type.
 
 Assignment rule (amend):
 
-- Mutates nearest existing binding in local frames or globals.
+- Mutates the nearest visible binding (current function's frames, captured frames, globals).
 - If symbol does not exist, raise mutation error.
 
 Shadowing:

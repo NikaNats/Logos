@@ -147,6 +147,31 @@ discern (fd is 0) {
 } amen
 ```
 
+### 1.4 Closures and function values
+
+Mysteries see the variables around their definition, never their caller's locals. A mystery
+returned from another one keeps those variables alive:
+
+```logos
+mystery make_counter() {
+    inscribe count = 0;
+    offer mystery () -> HolyInt {
+        amend count = count + 1;
+        offer count;
+    } amen;
+} amen
+
+inscribe tick = make_counter();
+tick(); tick();
+proclaim tick();                                   // ☩ 3
+
+mystery apply_twice(f, x) { offer f(f(x)); } amen
+proclaim apply_twice(mystery (v) { offer v * 3; } amen, 2);   // ☩ 18
+```
+
+Pass a mystery to share behaviour, instead of reading a caller's variables: under lexical
+scoping a callee only sees its parameters, what it closed over, and globals.
+
 ## 2. The Apocrypha Guide (Safe FFI)
 
 Apocrypha is powerful and dangerous. Treat it as a privileged boundary.

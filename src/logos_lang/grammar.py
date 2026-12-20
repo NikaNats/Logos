@@ -83,6 +83,7 @@ LOGOS_GRAMMAR = r"""
             | access "." NAME "(" args? ")"     -> method_call
             | access "." NAME                   -> get_attr
             | access "[" expr "]"               -> get_item
+            | access "(" args? ")"              -> call_value
 
     ?mutable: NAME                  -> mut_var
              | mutable "." NAME      -> mut_attr
@@ -96,6 +97,7 @@ LOGOS_GRAMMAR = r"""
         | "Nay"    -> nay
         | "[" (expr ("," expr)*)? "]"        -> procession
         | "write" NAME "{" assign_list? "}" -> write_icon
+        | "mystery" "(" params? ")" ("->" NAME)? block "amen" -> mystery_expr
         | NAME    -> var
         | "(" expr ")"
 

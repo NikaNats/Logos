@@ -418,11 +418,7 @@ class BytecodeVM:
 
             if opcode == OpCode.INSCRIBE:
                 name, declared_type = cast(tuple[str, str | None], instruction.arg)
-                value = self._pop(stack, opcode)
-                if declared_type is not None:
-                    interp._declare_type(name, declared_type)
-                interp._enforce_declared_type(name, value)
-                interp.scope.declare(name, value)
+                interp._inscribe_value(name, declared_type, self._pop(stack, opcode))
                 ip += 1
                 continue
 
