@@ -31,6 +31,16 @@ This document maps production-hardening test domains to concrete suites in this 
   - Cross-module closures keep their defining file's globals in both directions.
   - Every run asserts no frames leak (`scope.stack` and `_type_stack` end empty).
 
+### 1.3) Loops, Diptychs and collection books
+
+- File: `tests/test_litany_and_diptych_dogma.py`
+- Coverage:
+  - `litany` over Processions, Text and Diptych keys; snapshot iteration; scoping.
+  - `dismiss`/`again` in both loop kinds on the visitor and `vm-strict` (including scope
+    cleanup when jumping out of nested blocks) and the outside-a-loop syntax error.
+  - Diptych literals, reads, item mutation, key rules, error messages, type identity.
+  - `std:processions`, `std:diptychs` and the new `std:psalms` text helpers.
+
 ## 2) AST-Aware Property-Based Testing
 
 - File: `tests/fuzz/test_fuzz_parser.py`

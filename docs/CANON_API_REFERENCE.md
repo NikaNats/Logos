@@ -11,6 +11,8 @@ It is intended as an implementation-level contract for users, tooling, and alter
 - Book of Genesis: `std:genesis` (time, environment, file I/O wrappers)
 - Book of Numbers: `std:numeri` (numeric helpers)
 - Book of Psalms: `std:psalms` (text and sequence helpers)
+- Book of Processions: `std:processions` (list helpers, map/filter/fold)
+- Book of Diptychs: `std:diptychs` (map helpers)
 - Legacy Canon bundle: `std:canon` (typed helper set)
 
 Import behavior:
@@ -386,6 +388,48 @@ Complexity:
 Practical note:
 
 - Not suitable for large-scale text search where asymptotic performance is critical.
+
+## 4.5 split, join, upper, lower, trim, replace
+
+Signatures:
+
+- `split(text: Text, separator: Text) -> Procession[Text]` — separator must not be empty.
+- `join(items: Procession[Text], separator: Text) -> Text` — every item must be Text.
+- `upper(text: Text) -> Text`, `lower(text: Text) -> Text`, `trim(text: Text) -> Text`
+  (trim removes leading and trailing whitespace).
+- `replace(text: Text, old: Text, new: Text) -> Text` — replaces every occurrence; `old`
+  must not be empty.
+
+Contract: thin wrappers over `__split`, `__join`, `__upper`, `__lower`, `__trim`,
+`__replace`. A wrong argument type raises `Canon Error: <mystery> expects Text, got <Type>.`
+
+## 4A. Book of Processions (`std:processions`)
+
+| Mystery | Result | Notes |
+|---|---|---|
+| `span(start, end)` | `Procession[HolyInt]` | `start` up to but excluding `end`; at most 1,000,000 numbers (`__span`). |
+| `sort(items)` | new `Procession` | Only numbers or only Text, else `Canon Error` (`__sort`). |
+| `reverse(items)` | new `Procession` | `__reverse`. |
+| `map(items, f)` | new `Procession` | `f(item)` for each item. |
+| `filter(items, keep)` | new `Procession` | Items where `keep(item)` is `Verily`; `keep` must return Bool. |
+| `fold(items, start, combine)` | any | `combine(acc, item)` left to right, starting from `start`. |
+| `sum(items)` | number | `fold(items, 0, +)`. |
+| `holds(items, wanted)` | `Bool` | Membership using `is` equality. |
+
+`map`, `filter`, `fold`, `sum` and `holds` are written in Logos (litany + closures) and
+accept any mystery value, named or anonymous.
+
+## 4B. Book of Diptychs (`std:diptychs`)
+
+| Mystery | Result | Notes |
+|---|---|---|
+| `keys(d)` | `Procession` | Insertion order (`__keys`). |
+| `values(d)` | `Procession` | Insertion order (`__values`). |
+| `has_key(d, key)` | `Bool` | Key must be Text or HolyInt (`__has_key`). |
+| `remove_key(d, key)` | removed value | `Anathema: Diptych has no key …` if absent (`__remove_key`). |
+| `get_or(d, key, fallback)` | value | `d[key]` if present, else `fallback`. |
+
+Every mystery checks that `d` is a Diptych: `Canon Error: keys expects a Diptych, got …`.
 
 ## 5. Built-in Mysteries (Runtime-Injected)
 

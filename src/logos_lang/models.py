@@ -131,6 +131,23 @@ class ReturnValue:
     value: Any
 
 
+class LoopSignal:
+    """``dismiss`` / ``again``: returned (not raised) up through blocks to the nearest loop,
+    like ``ReturnValue``, so ``vigil`` never intercepts them."""
+
+    __slots__ = ("keyword",)
+
+    def __init__(self, keyword: str) -> None:
+        self.keyword = keyword
+
+    def __repr__(self) -> str:
+        return f"<{self.keyword}>"
+
+
+DISMISS = LoopSignal("dismiss")
+AGAIN = LoopSignal("again")
+
+
 @dataclass
 class ForeignFunction:
     func: Any

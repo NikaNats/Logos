@@ -50,3 +50,29 @@ mystery contains(haystack, needle) {
     } amen
     offer found;
 } amen
+
+// --- Text helpers backed by runtime builtins ---
+
+mystery split(text, separator) {
+    offer __split(text, separator);
+} amen
+
+mystery join(items, separator) {
+    offer __join(items, separator);
+} amen
+
+mystery upper(text) {
+    offer __upper(text);
+} amen
+
+mystery lower(text) {
+    offer __lower(text);
+} amen
+
+mystery trim(text) {
+    offer __trim(text);
+} amen
+
+mystery replace(text, old, new) {
+    offer __replace(text, old, new);
+} amen

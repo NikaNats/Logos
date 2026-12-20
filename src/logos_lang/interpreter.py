@@ -11,9 +11,13 @@ from lark.visitors import Interpreter
 from .bytecode import BytecodeCompiler, BytecodeProgram, BytecodeUnsupported, BytecodeVM
 from .exceptions import LogosError, SecurityError
 from .ffi import FFIManager
+from .grammar import check_loop_control
 from .interfaces import ConsoleIO, IOHandler, _resolve_print
 from .models import (
+    AGAIN,
+    DISMISS,
     ForeignFunction,
+    LoopSignal,
     ModuleFunction,
     ReturnValue,
     SecurityContext,
@@ -24,7 +28,7 @@ from .modules import ModuleManager
 from .scope import ScopeManager
 from .static_analysis import StaticTypeAnalyzer
 from .stdlib import StdLib
-from .types import TypeCanon
+from .types import Diptych, TypeCanon, logos_repr
 
 # უნიკალური Sentinel ობიექტი Pattern Matching-ისთვის
 WILDCARD_SENTINEL = object()
@@ -140,6 +144,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
         self.scope.pop_frame()
 
     def _execute_start_tree(self, tree: Tree[Any]) -> Any:
+        # Also done by parse_source; repeated for trees parsed with create_parser().
+        check_loop_control(tree, self._current_file)
         engine = self.execution_engine
         strict_vm = engine in {"vm", "bytecode", "vm-strict", "bytecode-strict"}
         try_vm = engine in {
@@ -239,7 +245,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
             result = None
             for stmt in tree.children:
                 result = self.visit(stmt)
-                if isinstance(result, ReturnValue):
+                if isinstance(result, (ReturnValue, LoopSignal)):
                     return result
             return result
         finally:
@@ -266,6 +272,73 @@ class LogosInterpreter(Interpreter[Any, Any]):
             result = self.visit(body)
             if isinstance(result, ReturnValue):
                 return result
+            if result is DISMISS:
+                break
+
+    def litany(self, tree: Any) -> Any:
+        """``litany x in xs { … } amen``: run the body once per item, ``x`` bound in a
+        fresh scope each time. Iterates a snapshot, so the body may change ``xs``."""
+        name_token, iterable_node, body = tree.children
+        name = str(name_token)
+        for item in self._litany_items(self.visit(iterable_node)):
+            self._push_block_scope()
+            try:
+                self._inscribe_value(name, None, item)
+                result = self.visit(body)
+            finally:
+                self._pop_block_scope()
+            if isinstance(result, ReturnValue):
+                return result
+            if result is DISMISS:
+                break
+        return None
+
+    @staticmethod
+    def _litany_items(value: Any) -> List[Any]:
+        """Items a litany walks (shared by both engines): a Procession's elements, a
+        Text's characters, or a Diptych's keys, as a snapshot."""
+        if isinstance(value, (list, str)):
+            return list(value)
+        if isinstance(value, Diptych):
+            return list(value.keys())
+        actual = TypeCanon.get_type_of_value(value)
+        raise LogosError(
+            f"Canon Error: litany walks a Procession, Text or Diptych, got {actual}."
+        )
+
+    def dismiss(self, _: Any) -> LoopSignal:
+        return DISMISS
+
+    def again(self, _: Any) -> LoopSignal:
+        return AGAIN
+
+    # --- Diptych (map) ---
+
+    def diptych(self, tree: Any) -> Diptych:
+        result = Diptych()
+        for pair in tree.children:
+            key = self._diptych_key(self.visit(pair.children[0]))
+            if key in result:
+                raise LogosError(f"Canon Error: Duplicate Diptych key {logos_repr(key)}.")
+            result[key] = self.visit(pair.children[1])
+        return result
+
+    def _build_diptych(self, flat: List[Any]) -> Diptych:
+        """VM helper: ``[k1, v1, k2, v2, …]`` → Diptych with the same checks."""
+        result = Diptych()
+        for i in range(0, len(flat), 2):
+            key = self._diptych_key(flat[i])
+            if key in result:
+                raise LogosError(f"Canon Error: Duplicate Diptych key {logos_repr(key)}.")
+            result[key] = flat[i + 1]
+        return result
+
+    @staticmethod
+    def _diptych_key(key: Any) -> Any:
+        if isinstance(key, bool) or not isinstance(key, (str, int)):
+            actual = TypeCanon.get_type_of_value(key)
+            raise LogosError(f"Canon Error: Diptych keys are Text or HolyInt, got {actual}.")
+        return key
 
     def vigil(self, tree: Any) -> Any:
         try_blk, err_var, catch_blk = tree.children
@@ -516,6 +589,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 ]
 
                 result = self.visit(current_func.body)
+                if isinstance(result, LoopSignal):  # pragma: no cover - rejected before run
+                    raise LogosError(f"Canon Error: '{result.keyword}' outside of a loop.")
 
                 if isinstance(result, ReturnValue):
                     if isinstance(result.value, TailCall):
@@ -618,11 +693,18 @@ class LogosInterpreter(Interpreter[Any, Any]):
             # are, and underscore names (e.g. the `__icon__` nominal tag) are reserved.
             if not isinstance(container, dict) or name.startswith("_"):
                 raise LogosError("Anathema: Attribute mutation forbidden on this spirit.")
+            if isinstance(container, Diptych):
+                raise LogosError(
+                    f"Anathema: Diptych entries are set with [\"{name}\"], not .{name}."
+                )
             self._enforce_icon_field_type(container, name, value)
             container[name] = value
         elif rule == "mut_item":
             container = self._evaluate_mutable_target(node.children[0])
             idx = self.visit(node.children[1])
+            if isinstance(container, Diptych):
+                container[self._diptych_key(idx)] = value
+                return
             try:
                 container[int(idx) if isinstance(container, list) else idx] = value
             except (IndexError, KeyError) as e:
@@ -689,8 +771,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
             return self._read_attr(obj, str(node.children[1]))
         if rule == "mut_item":
             obj = self._evaluate_mutable_target(node.children[0])
-            idx = self.visit(node.children[1])
-            return obj[int(idx)] if isinstance(obj, list) else obj[idx]
+            return self._read_item(obj, self.visit(node.children[1]))
         return self.visit(node)
 
     def get_attr(self, tree: Any) -> Any:
@@ -705,6 +786,10 @@ class LogosInterpreter(Interpreter[Any, Any]):
             obj, (UserFunction, ModuleFunction, ForeignFunction, ScopeManager, LogosInterpreter)
         ) or name.startswith("_"):
             raise LogosError("Anathema: Attribute access forbidden on this spirit.")
+        if isinstance(obj, Diptych):
+            raise LogosError(
+                f"Anathema: Diptych entries are read with [\"{name}\"], not .{name}."
+            )
         if isinstance(obj, dict):
             if "__icon__" in obj and name not in obj:
                 raise LogosError(
@@ -716,8 +801,15 @@ class LogosInterpreter(Interpreter[Any, Any]):
         return getattr(obj, name)
 
     def get_item(self, tree: Any) -> Any:
-        obj = self.visit(tree.children[0])
-        idx = self.visit(tree.children[1])
+        return self._read_item(self.visit(tree.children[0]), self.visit(tree.children[1]))
+
+    def _read_item(self, obj: Any, idx: Any) -> Any:
+        """``obj[idx]`` for reads and for the containers of nested mutation targets."""
+        if isinstance(obj, Diptych):
+            key = self._diptych_key(idx)
+            if key not in obj:
+                raise LogosError(f"Anathema: Diptych has no key {logos_repr(key)}.")
+            return obj[key]
         try:
             return obj[int(idx)] if isinstance(obj, (list, str)) else obj[idx]
         except (IndexError, KeyError):

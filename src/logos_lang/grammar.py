@@ -16,6 +16,9 @@ LOGOS_GRAMMAR = r"""
              | "apocrypha" STRING "mystery" NAME "(" params? ")" ("->" NAME)? ";" -> apocrypha
              | "tradition" STRING ("as" NAME)? ";"                  -> tradition
              | "chant" expr block "amen"                             -> chant
+             | "litany" NAME "in" expr block "amen"                  -> litany
+             | "dismiss" ";"                                         -> dismiss
+             | "again" ";"                                           -> again
              | "discern" "(" expr ")" block [otherwise_clause] "amen" -> discernment
              | "vigil" block "confess" NAME block "amen"             -> vigil
              | "mystery" NAME "(" params? ")" ("->" NAME)? block "amen" -> mystery_def
@@ -98,8 +101,11 @@ LOGOS_GRAMMAR = r"""
         | "[" (expr ("," expr)*)? "]"        -> procession
         | "write" NAME "{" assign_list? "}" -> write_icon
         | "mystery" "(" params? ")" ("->" NAME)? block "amen" -> mystery_expr
+        | "diptych" "{" (diptych_pair ("," diptych_pair)* ","?)? "}" -> diptych
         | NAME    -> var
         | "(" expr ")"
+
+    diptych_pair: expr ":" expr
 
     assign_list: assign ("," assign)* ","?
     assign: NAME "=" expr
@@ -214,10 +220,57 @@ def _syntax_error(parser: Lark, err: UnexpectedInput, source_file: str | None) -
     )
 
 
+_LOOP_RULES = {"chant", "litany"}
+_FUNCTION_RULES = {"mystery_def", "mystery_expr"}
+_LOOP_CONTROL = {"dismiss", "again"}
+
+
+def check_loop_control(tree: Any, source_file: str | None = None) -> None:
+    """Reject ``dismiss`` / ``again`` outside a ``chant`` or ``litany`` of the same mystery.
+
+    A loop does not reach into mysteries defined inside it, so a ``dismiss`` in a nested
+    mystery body cannot leave the loop that encloses the mystery's definition.
+    """
+    # Iterative walk: (node, inside_loop). Programs can nest deeply.
+    stack: list[tuple[Any, bool]] = [(tree, False)]
+    while stack:
+        node, in_loop = stack.pop()
+        if not isinstance(node, Tree):
+            continue
+        rule = node.data
+        if rule in _LOOP_CONTROL and not in_loop:
+            meta = node.meta
+            raise LogosSyntaxError(
+                f"Syntax Heresy: '{rule}' outside of a chant or litany",
+                category="SyntaxError",
+                line=None if meta.empty else meta.line,
+                column=None if meta.empty else meta.column,
+                source_file=source_file,
+            )
+        if rule in _FUNCTION_RULES:
+            child_in_loop = False
+        elif rule in _LOOP_RULES:
+            child_in_loop = True
+        else:
+            child_in_loop = in_loop
+        if rule in _LOOP_RULES:
+            # Only the body is inside the loop; the condition / iterable is not.
+            *heads, body = node.children
+            stack.extend((child, in_loop) for child in heads)
+            stack.append((body, True))
+        else:
+            stack.extend((child, child_in_loop) for child in node.children)
+
+
 def parse_source(source: str, start: str = "start", source_file: str | None = None) -> Tree[Any]:
-    """Parse Logos source, turning Lark's errors into a located ``LogosSyntaxError``."""
+    """Parse Logos source, turning Lark's errors into a located ``LogosSyntaxError``.
+
+    Also rejects ``dismiss`` / ``again`` outside a loop, which the grammar cannot express.
+    """
     parser = _cached_parser(start)
     try:
-        return parser.parse(source)
+        tree = parser.parse(source)
     except UnexpectedInput as err:
         raise _syntax_error(parser, err, source_file) from None
+    check_loop_control(tree, source_file)
+    return tree

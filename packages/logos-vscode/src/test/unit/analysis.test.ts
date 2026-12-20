@@ -177,6 +177,23 @@ suite("computeInlayHints / inferType", () => {
     );
   });
 
+  test("diptych literals are Diptych and new keywords are keywords", () => {
+    assert.strictEqual(inferType('diptych { "a": 1 }'), "Diptych");
+    assert.strictEqual(inferType("diptych {}"), "Diptych");
+    assert.strictEqual(inferType('diptych { "a": 1 }["a"]'), null);
+    assert.match(
+      computeDiagnostics('inscribe n: HolyInt = diptych { "a": 1 };')[0]?.message ?? "",
+      /declared HolyInt but assigned Diptych/
+    );
+    const src = "litany x in xs { dismiss; again; } amen";
+    const words = computeSemanticTokens(src)
+      .filter((t) => t.tokenType === "keyword")
+      .map((t) => tokenText(src, t));
+    for (const word of ["litany", "in", "dismiss", "again", "amen"]) {
+      assert.ok(words.includes(word), word);
+    }
+  });
+
   test("anonymous mysteries are function values", () => {
     assert.strictEqual(inferType("mystery (x) { offer x; } amen"), "Mystery");
     assert.strictEqual(inferType("mystery () -> HolyInt { offer 1; } amen"), "Mystery");

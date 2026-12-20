@@ -142,6 +142,8 @@ def _infer_literal_type(expr: object) -> str | None:
             return "Bool"
         if rule == "procession":
             return "Procession"
+        if rule == "diptych":
+            return "Diptych"
     return None
 
 
@@ -314,7 +316,8 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
     diags: list[Diagnostic] = []
     mod_types = _collect_var_types(tree)
     sigs = _collect_function_sigs(tree)
-    scope_stack: list[dict[str, str]] = []
+    # A ``None`` entry is a local whose type is unknown (e.g. a litany variable).
+    scope_stack: list[dict[str, str | None]] = []
 
     def lookup(name: str) -> str | None:
         for s in reversed(scope_stack):
@@ -327,23 +330,23 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
             return
 
         if node.data == "block":
-            dead = False
+            dead: str | bool = False
             for stmt in node.children:
                 if dead and isinstance(stmt, Tree):
                     diags.append(
                         _diag_from_node(
                             stmt,
-                            "Unreachable code after offer.",
+                            f"Unreachable code after {dead}.",
                             DiagnosticSeverity.Warning,
                         )
                     )
-                if isinstance(stmt, Tree) and stmt.data == "offer":
-                    dead = True
+                if isinstance(stmt, Tree) and stmt.data in ("offer", "dismiss", "again"):
+                    dead = dead or str(stmt.data)
                 walk(stmt)
             return
 
         if node.data == "mystery_def":
-            local_types: dict[str, str] = {}
+            local_types: dict[str, str | None] = {}
             # (Simplistic param extraction for scope seeding)
             params_node = node.children[1] if len(node.children) > 1 else None
             if isinstance(params_node, Tree) and params_node.data == "params":
@@ -353,6 +356,14 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
             scope_stack.append(local_types)
             for c in node.children:
                 walk(c)
+            scope_stack.pop()
+            return
+
+        if node.data == "litany":
+            # The loop variable is untyped and shadows any outer declaration.
+            walk(node.children[1])
+            scope_stack.append({str(node.children[0]): None})
+            walk(node.children[2])
             scope_stack.pop()
             return
 

@@ -1,0 +1,55 @@
+// processions.lg - The Ordering of Processions (lists)
+// Builtin-backed helpers, then higher-order mysteries written in Logos itself.
+
+mystery span(start, end) {
+    // HolyInts from start up to, but not including, end.
+    offer __span(start, end);
+} amen
+
+mystery sort(items) {
+    // A sorted copy: only numbers, or only Text.
+    offer __sort(items);
+} amen
+
+mystery reverse(items) {
+    offer __reverse(items);
+} amen
+
+mystery map(items, f) {
+    inscribe result = [];
+    litany item in items {
+        append(result, f(item));
+    } amen
+    offer result;
+} amen
+
+mystery filter(items, keep) {
+    inscribe result = [];
+    litany item in items {
+        discern (keep(item)) {
+            append(result, item);
+        } amen
+    } amen
+    offer result;
+} amen
+
+mystery fold(items, start, combine) {
+    inscribe acc = start;
+    litany item in items {
+        amend acc = combine(acc, item);
+    } amen
+    offer acc;
+} amen
+
+mystery sum(items) {
+    offer fold(items, 0, mystery (a, b) { offer a + b; } amen);
+} amen
+
+mystery holds(items, wanted) {
+    litany item in items {
+        discern (item is wanted) {
+            offer Verily;
+        } amen
+    } amen
+    offer Nay;
+} amen

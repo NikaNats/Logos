@@ -62,6 +62,13 @@ class StaticTypeAnalyzer:
                 self._scopes.pop()
         elif rule == "chant":
             self._walk_child(children[1] if len(children) > 1 else None)
+        elif rule == "litany":
+            # The loop variable lives in its own scope around the body block.
+            self._scopes.append({str(children[0]): None})
+            try:
+                self._walk_child(children[2] if len(children) > 2 else None)
+            finally:
+                self._scopes.pop()
         elif rule == "discernment":
             self._walk_child(children[1] if len(children) > 1 else None)
             self._walk_child(children[2] if len(children) > 2 else None)
@@ -148,6 +155,9 @@ class StaticTypeAnalyzer:
 
         if rule == "procession":
             return "Procession"
+
+        if rule == "diptych":
+            return "Diptych"
 
         if rule == "var":
             if not node.children:

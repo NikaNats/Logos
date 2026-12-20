@@ -1,0 +1,21 @@
+// litany.lg - loops, maps and the collection books
+tradition "std:processions" as P;
+tradition "std:psalms" as Psalms;
+
+inscribe feasts = diptych { "Theophany": 1, "Annunciation": 3, "Transfiguration": 8 };
+amend feasts["Nativity"] = 12;
+
+litany name in feasts {
+    discern (feasts[name] < 3) { again; } amen
+    proclaim name + " falls in month " + (transfigure feasts[name] into Text);
+} amen
+
+inscribe squares = P.map(P.span(1, 8), mystery (n) { offer n * n; } amen);
+proclaim "Squares: " + Psalms.join(P.map(squares, mystery (n) { offer transfigure n into Text; } amen), ", ");
+
+litany n in squares {
+    discern (n > 20) { dismiss; } amen
+    proclaim n;
+} amen
+
+proclaim P.sort(["Paisios", "Ephraim", "Seraphim"]) + ["Porphyrios"];

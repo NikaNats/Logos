@@ -78,6 +78,11 @@ The following tokens are reserved as language keywords and MUST NOT be parsed as
 - and
 - or
 - not
+- litany
+- in
+- dismiss
+- again
+- diptych
 
 ## 3. Formal EBNF Grammar
 
@@ -92,6 +97,9 @@ Statement       = ProclaimStmt
                 | ApocryphaStmt
                 | TraditionStmt
                 | ChantStmt
+                | LitanyStmt
+                | DismissStmt
+                | AgainStmt
                 | DiscernStmt
                 | VigilStmt
                 | MysteryDefStmt
@@ -110,6 +118,9 @@ TraditionStmt   = "tradition" , StringLit , [ "as" , Identifier ] , ";" ;
                   (* StringLit "std:" Name names a bundled canon book, Name = [a-z][a-z0-9_]* ;
                      any other StringLit is a path relative to the importing file *)
 ChantStmt       = "chant" , Expr , Block , "amen" ;
+LitanyStmt      = "litany" , Identifier , "in" , Expr , Block , "amen" ;
+DismissStmt     = "dismiss" , ";" ;   (* only inside a chant or litany body *)
+AgainStmt       = "again" , ";" ;     (* only inside a chant or litany body *)
 DiscernStmt     = "discern" , "(" , Expr , ")" , Block , [ OtherwiseClause ] , "amen" ;
 OtherwiseClause = "otherwise" , Block
                 | "otherwise" , "discern" , "(" , Expr , ")" , Block , [ OtherwiseClause ] ;
@@ -166,9 +177,11 @@ Atom            = NumberLit
                 | "write" , TypeName , "{" , [ AssignList ] , "}"
                 | "mystery" , "(" , [ Params ] , ")" , [ "->" , TypeName ] , Block , "amen"
                   (* anonymous mystery: a function value *)
+                | "diptych" , "{" , [ DiptychPair , { "," , DiptychPair } , [ "," ] ] , "}"
                 | Identifier
                 | "(" , Expr , ")" ;
 
+DiptychPair     = Expr , ":" , Expr ;
 AssignList      = Assign , { "," , Assign } , [ "," ] ;
 Assign          = Identifier , "=" , Expr ;
 
@@ -235,6 +248,7 @@ Structured statements terminate with amen after their syntactic body:
 - Text: Text, String
 - Boolean: Bool, Verily, Nay
 - Sequence: Procession
+- Map: Diptych
 - Void: Void, None
 - Unknown runtime object category: Mystery
 
@@ -247,6 +261,7 @@ An implementation SHOULD classify runtime values into canonical type tags as fol
 - float -> HolyFloat
 - string -> Text
 - list/array -> Procession
+- map (Diptych) -> Diptych
 - null/none -> Void
 - other host object -> Mystery
 
@@ -273,6 +288,7 @@ Implications:
 For +, -, *, /, %:
 
 - Text + Text -> Text
+- Procession + Procession -> a new Procession (left items, then right items)
 - Numeric op Numeric -> Numeric result
 - Division / over numeric operands -> HolyFloat
 - Modulo % over HolyInt operands -> HolyInt
@@ -305,6 +321,30 @@ For logical operators (and, or, not):
   left operand does not decide the result (`Nay and e` and `Verily or e` never evaluate `e`).
 
 Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
+
+## 6.4.0 Loops and Loop Control
+
+- `chant c B amen` repeats B while c (Bool) is Verily.
+- `litany x in e B amen` evaluates e once and runs B once per item of a snapshot of it:
+  the elements of a Procession, the characters of a Text, or the keys of a Diptych (in
+  insertion order). Any other value is a type error. Each iteration binds x, untyped, in a
+  fresh scope around B, so x is not visible after the loop and closures created in an
+  iteration keep that iteration's x.
+- `dismiss;` ends the innermost enclosing chant or litany; `again;` skips to its next
+  iteration (a chant re-tests its condition). Both close every block they leave.
+- `dismiss` and `again` MUST appear inside the body of a chant or litany of the same
+  mystery; anywhere else (top level, a loop's condition or iterable, a mystery defined
+  inside a loop) is a syntax error reported before the program runs.
+- Like `offer`, loop control is not a fault: `vigil` never intercepts it.
+
+## 6.4.0.1 Diptych (map)
+
+- `diptych { k1: v1, k2: v2 }` builds a map. Keys MUST be Text or HolyInt (Bool and
+  HolyFloat keys are type errors); a repeated key in a literal is an error.
+- `d[k]` reads an entry (missing key: runtime error naming the key); `amend d[k] = v`
+  adds or replaces one. `d.k` is never valid, for reads or writes.
+- A Diptych equals only another Diptych with equal entries; it is never an icon.
+- `measure(d)` is its entry count. It prints as `diptych {"key": value, …}`.
 
 ## 6.4.1 Conditional Chains
 
