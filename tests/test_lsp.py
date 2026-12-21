@@ -57,6 +57,44 @@ class LspTests(unittest.TestCase):
         diags = self.lsp._typecheck(tree)
         self.assertTrue(any("Type mismatch" in d.message for d in diags))
 
+    def test_lsp_scope_shadowing_fixture(self) -> None:
+        # Locals of one mystery must not leak into another (or into the globals).
+        src = (ROOT / "tests" / "fixtures" / "lsp_scope_shadowing.lg").read_text(
+            encoding="utf-8"
+        )
+        diags = self.lsp._typecheck(self.lsp.parse_source(src))  # with positions
+        errors = [d for d in diags if "Invalid operation" in d.message or "mismatch" in d.message]
+        self.assertEqual(len(errors), 1, [d.message for d in diags])
+        self.assertEqual(errors[0].range.start.line, 7)
+
+    def test_lsp_function_locals_are_not_globals(self) -> None:
+        tree = self.parser.parse(
+            'mystery f() { inscribe x: Text = "a"; } amen\ninscribe y: HolyInt = 1;'
+        )
+        self.assertEqual(self.lsp._collect_var_types(tree), {"y": "HolyInt"})
+
+    def test_lsp_reports_each_nested_problem_once(self) -> None:
+        tree = self.parser.parse('proclaim 1 + ("a" - 1);')
+        messages = [d.message for d in self.lsp._typecheck(tree)]
+        self.assertEqual(len(messages), len(set(messages)), messages)
+
+    def test_lsp_validate_handles_errors_without_position(self) -> None:
+        ls = _LS("proclaim 1;")
+        original = self.lsp._typecheck
+
+        def boom(_tree: object) -> list[object]:
+            import logos_lang
+
+            raise logos_lang.LogosError("no position")  # line/column are None
+
+        self.lsp._typecheck = boom
+        try:
+            self.lsp.validate(ls, "file:///x.lg")
+        finally:
+            self.lsp._typecheck = original
+        diags = ls.published["file:///x.lg"]
+        self.assertEqual(diags[0].range.start.line, 0)
+
     def test_lsp_reports_call_argument_type_mismatch(self) -> None:
         src = (ROOT / "tests" / "fixtures" / "lsp_fail_call_arg_type.lg").read_text(
             encoding="utf-8"

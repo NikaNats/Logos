@@ -42,6 +42,30 @@ _UNTYPED = ""
 # recursion limit reached" long before the documented "Pride: Recursion depth exceeded".
 _HOST_FRAMES_PER_CALL = 40
 
+# Bounds for LOGOS_MAX_RECURSION. The host recursion limit is raised to cover it, and an
+# unbounded value would let the C stack overflow (a segfault) before "Pride" is reported.
+_DEFAULT_MAX_RECURSION = 1000
+_MAX_RECURSION_CEILING = 10_000
+_DEFAULT_MAX_TCO = 1_000_000
+
+
+def _env_int(name: str, default: int, low: int, high: int) -> int:
+    """Read a positive integer policy knob from the environment, as an actionable error."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        raise LogosError(
+            f"Canon Error: {name} must be a whole number between {low} and {high}, got {raw!r}."
+        ) from None
+    if not low <= value <= high:
+        raise LogosError(
+            f"Canon Error: {name} must be between {low} and {high}, got {value}."
+        )
+    return value
+
 # Builtins registered by any interpreter (module interpreters have their own StdLib, so their
 # builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
 _HOST_BUILTINS: "weakref.WeakSet[Any]" = weakref.WeakSet()
@@ -67,14 +91,23 @@ class LogosInterpreter(Interpreter[Any, Any]):
         execution_engine: Optional[str] = None,
         enable_static_type_elision: bool = True,
         trusted_lsp_types: Optional[Dict[str, str]] = None,
+        script_args: Optional[List[str]] = None,
     ):
         self.base_path = os.path.abspath(base_path or os.getcwd())
         self.security = security if security is not None else SecurityContext.strict()
         self.scope = ScopeManager()
         self.ffi = FFIManager(self.security)
-        self.stdlib = StdLib(self.base_path)
+        # The interpreter that creates the module manager owns it, and closes the module
+        # interpreters' resources in close().
+        self._owns_module_manager = module_manager is None
         self.module_manager = module_manager if module_manager else ModuleManager()
         self.module_manager.security = self.security
+        self.stdlib = StdLib(
+            self.base_path,
+            security=self.security,
+            script_args=script_args,
+            quota=self.module_manager.scroll_quota,
+        )
         self.io = io_handler if io_handler is not None else ConsoleIO()
 
         self.stdlib.register_into(self.scope)
@@ -83,18 +116,28 @@ class LogosInterpreter(Interpreter[Any, Any]):
             if callable(value):
                 _HOST_BUILTINS.add(value)
         self._recursion_depth = 0
-        self._max_recursion = int(os.environ.get("LOGOS_MAX_RECURSION", "1000"))
+        self._max_recursion = _env_int(
+            "LOGOS_MAX_RECURSION", _DEFAULT_MAX_RECURSION, 1, _MAX_RECURSION_CEILING
+        )
+        # Parsed once: the trampoline used to re-read the environment on every call.
+        self._max_tail_hops = max(
+            _env_int("LOGOS_MAX_TCO", _DEFAULT_MAX_TCO, 1, 10**12), self._max_recursion * 100
+        )
         self._current_file = os.path.join(self.base_path, "__main__.lg")
 
         self._global_types: Dict[str, str] = {}
         self._type_stack: List[Dict[str, str]] = []
         self._icons: Dict[str, Dict[str, str]] = {}
+        # Icon schemas of aliased traditions: used only to check icon values those modules
+        # hand out (closed records), never for `write` or to shadow this program's icons.
+        self._foreign_icons: Dict[str, Dict[str, str]] = {}
 
+        # _max_recursion is capped, so this stays bounded (at most ~401k host frames).
         try:
             sys.setrecursionlimit(
                 max(sys.getrecursionlimit(), self._max_recursion * _HOST_FRAMES_PER_CALL + 1000)
             )
-        except Exception:
+        except Exception:  # an embedding host may forbid changing it; "Pride" still applies
             pass
 
         self._re_icon = re.compile(r"^[A-Z][A-Za-z0-9_]*$")
@@ -132,8 +175,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
             raise
 
     def close(self) -> None:
-        """Release host resources (open scroll descriptors) held by this interpreter."""
+        """Release host resources (open scroll descriptors) held by this interpreter and,
+        when it created its module manager, by every module it imported."""
         self.stdlib.close_all()
+        if self._owns_module_manager:
+            self.module_manager.close_all()
 
     def __enter__(self) -> "LogosInterpreter":
         return self
@@ -202,7 +248,16 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
     @staticmethod
     def _format_value(val: Any) -> str:
-        return "Verily" if val is True else "Nay" if val is False else str(val)
+        """Top-level ``proclaim`` text: Text prints raw, while Processions and Diptychs use
+        the same Logos rendering at every depth (``[Verily, "x"]``, never Python's
+        ``[True, 'x']``)."""
+        if val is True:
+            return "Verily"
+        if val is False:
+            return "Nay"
+        if isinstance(val, (list, Diptych)):
+            return logos_repr(val)
+        return str(val)
 
     def _emit(self, symbol: str, message: str) -> None:
         try:
@@ -376,6 +431,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
             spirit = self.scope.get(func_name)
             if isinstance(spirit, UserFunction) and spirit.owner in (None, self):
                 return ReturnValue(TailCall(spirit, args))
+            # Not trampolined (builtin, module or foreign function): call it with the
+            # arguments already evaluated. Re-visiting `expr` evaluated them twice.
+            return ReturnValue(self._call_value(spirit, args, func_name))
         return ReturnValue(self.visit(expr))
 
     def silence(self, tree: Any) -> None:
@@ -391,22 +449,44 @@ class LogosInterpreter(Interpreter[Any, Any]):
             requestor_path=requestor, rel_path=rel_path, parent_interp=self
         )
 
-        for name, type_name in module.types.items():
-            self._declare_type(name, type_name)
-        if module.icons:
-            self._icons.update(module.icons)
-
         if alias:
+            # An aliased import binds only the alias. The module's global types stay in its
+            # own namespace (enforced on `amend Alias.x` via module.types), so two aliased
+            # modules may declare the same global name with different types. Its icon
+            # schemas are kept only as a fallback for checking icon values it hands out;
+            # they never replace this program's own icons.
+            for icon_name, schema in module.icons.items():
+                self._foreign_icons.setdefault(icon_name, schema)
             self._enforce_binding_type(alias, module.exports)
             self.scope.declare(alias, module.exports)
             return module.exports
 
+        for icon_name, schema in module.icons.items():
+            existing = self._icons.get(icon_name)
+            if existing is not None and existing != schema:
+                raise LogosError(
+                    f"Canon Error: Tradition '{rel_path}' defines icon '{icon_name}' "
+                    "differently from this program; import it with an alias "
+                    f"(tradition \"{rel_path}\" as Name;)."
+                )
+            self._icons[icon_name] = schema
+        for name, type_name in module.types.items():
+            self._declare_type(name, type_name)
         for name, value in module.exports.items():
             if name == "__icon__":
                 continue
+            # Like `inscribe`, an import binds in the innermost scope: inside a mystery or
+            # block it is a local (with the module's type, or an untyped shadow), never a
+            # write to an outer frame or a global.
+            if (
+                name not in module.types
+                and self.scope.stack
+                and name not in self._type_stack[-1]
+            ):
+                self._type_stack[-1][name] = _UNTYPED
             # An import rebinds the name, so it must honour a type already declared for it.
             self._enforce_binding_type(name, value)
-            self.scope.set(name, value)
+            self.scope.declare(name, value)
         return module.exports
 
     def mystery_def(self, tree: Any) -> None:
@@ -458,13 +538,29 @@ class LogosInterpreter(Interpreter[Any, Any]):
         func_name = str(tree.children[1])
         idx = 2
         arg_types = []
+        untyped: List[str] = []
         if idx < len(tree.children) and getattr(tree.children[idx], "data", "") == "params":
             for p in tree.children[idx].children:
-                arg_types.append(str(p.children[1]) if len(p.children) > 1 else "Float")
+                if len(p.children) > 1:
+                    arg_types.append(str(p.children[1]))
+                else:
+                    untyped.append(f"parameter '{p.children[0]}'")
+                    arg_types.append("Float")
             idx += 1
         ret_type = "Float"
         if idx < len(tree.children) and getattr(tree.children[idx], "type", "") == "NAME":
             ret_type = str(tree.children[idx])
+        else:
+            untyped.append("return type")
+        # An omitted type used to become Float silently, i.e. a guessed C signature, which
+        # is exactly what the inferred-signature policy gates.
+        if untyped and not self.security.allow_inferred_ffi_signatures:
+            raise SecurityError(
+                f"Security Violation: Apocrypha '{func_name}' has no declared "
+                f"{', '.join(untyped)}; declare explicit types (e.g. "
+                f"`apocrypha \"{lib_str}\" mystery {func_name}(x: Float) -> Float;`) or "
+                "enable --allow-inferred-ffi-signatures."
+            )
         func_def = self.ffi.bind_function(lib_str, func_name, arg_types, ret_type)
         if func_name in self._global_types:
             self._enforce_value_type(func_def, self._global_types[func_name], context=func_name)
@@ -578,7 +674,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
         current_func = func
         current_args = args
         tail_hops = 0
-        tail_limit = max(int(os.environ.get("LOGOS_MAX_TCO", "1000000")), self._max_recursion * 100)
+        # Return types of functions that handed their result over with a tail call: the
+        # final value must satisfy each of them, not just the last callee's. Keyed by type,
+        # so memory stays bounded by the number of distinct types (TCO stays O(1)).
+        pending_returns: Dict[str, str] = {}
+        tail_limit = self._max_tail_hops
 
         saved_frames = self.scope.stack
         saved_types = self._type_stack
@@ -618,6 +718,10 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
                 if isinstance(result, ReturnValue):
                     if isinstance(result.value, TailCall):
+                        if current_func.return_type:
+                            pending_returns.setdefault(
+                                current_func.return_type, current_func.name
+                            )
                         tail_hops += 1
                         current_func = result.value.func
                         current_args = result.value.args
@@ -630,6 +734,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
                     self._enforce_value_type(
                         res_val, current_func.return_type, context=f"{current_func.name} return"
                     )
+                for return_type, owner_name in pending_returns.items():
+                    self._enforce_value_type(res_val, return_type, context=f"{owner_name} return")
                 return res_val
         finally:
             self.scope.stack = saved_frames
@@ -664,35 +770,52 @@ class LogosInterpreter(Interpreter[Any, Any]):
         name = str(tree.children[0])
         if not self._re_icon.fullmatch(name):
             raise LogosError(f"Canon Error: Icon name '{name}' must be Capitalized.")
+        if name in TypeCanon.KNOWN_DECL:
+            # `icon Module {}` / `icon HolyInt {}` would let `write` forge built-in values.
+            raise LogosError(
+                f"Canon Error: '{name}' is a built-in type and cannot be declared as an icon."
+            )
         fields: Dict[str, str] = {}
         for decl in tree.children[1:]:
             if getattr(decl, "data", None) == "field_decl":
-                fields[str(decl.children[0])] = str(decl.children[1])
+                field_name = str(decl.children[0])
+                if field_name.startswith("_"):
+                    # Underscore names are runtime-reserved (the `__icon__` nominal tag).
+                    raise LogosError(
+                        f"Canon Error: Icon field '{field_name}' in '{name}' is reserved; "
+                        "field names may not start with '_'."
+                    )
+                fields[field_name] = str(decl.children[1])
         self._icons[name] = fields
 
     def write_icon(self, tree: Any) -> Dict[str, Any]:
         name = str(tree.children[0])
-        if name not in TypeCanon.KNOWN_DECL and name not in self._icons:
+        # Only declared icons can be written. Built-in type names (`write HolyInt {…}`,
+        # `write Module {}`) used to pass here unchecked and forge values of those types.
+        if name not in self._icons:
+            if name in TypeCanon.KNOWN_DECL:
+                raise LogosError(
+                    f"Canon Error: '{name}' is a built-in type, not an icon; it cannot be written."
+                )
             raise LogosError(f"Canon Error: Unknown icon type '{name}'.")
         assigns = self.visit(tree.children[1]) if len(tree.children) > 1 else []
         obj = {"__icon__": name}
         values = dict(assigns)
-        schema = self._icons.get(name)
-        # `is not None`: an empty schema (`icon Empty {} amen`) is still a closed record.
-        if schema is not None:
-            for field_name, field_type in schema.items():
-                if field_name not in values:
-                    raise LogosError(
-                        f"Canon Error: Missing field '{field_name}' when constructing icon '{name}'."
-                    )
-                self._enforce_value_type(
-                    values[field_name], field_type, context=f"{name}.{field_name}"
+        schema = self._icons[name]
+        # An empty schema (`icon Empty {} amen`) is still a closed record.
+        for field_name, field_type in schema.items():
+            if field_name not in values:
+                raise LogosError(
+                    f"Canon Error: Missing field '{field_name}' when constructing icon '{name}'."
                 )
-            for provided_field in values:
-                if provided_field not in schema:
-                    raise LogosError(
-                        f"Canon Error: Undeclared field '{provided_field}' in write {name}."
-                    )
+            self._enforce_value_type(
+                values[field_name], field_type, context=f"{name}.{field_name}"
+            )
+        for provided_field in values:
+            if provided_field not in schema:
+                raise LogosError(
+                    f"Canon Error: Undeclared field '{provided_field}' in write {name}."
+                )
         obj.update(values)
         return obj
 
@@ -721,6 +844,12 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 raise LogosError(
                     f"Anathema: Diptych entries are set with [\"{name}\"], not .{name}."
                 )
+            if container.get("__icon__") == "Module" and name not in container:
+                # A tradition's namespace is closed: adding a name (e.g. `measure`) would be
+                # synced into the module's globals and shadow its builtins for every user.
+                raise LogosError(
+                    f"Canon Error: Tradition has no export '{name}'; its namespace is closed."
+                )
             self._enforce_icon_field_type(container, name, value)
             self._enforce_module_global_type(container, name, value)
             container[name] = value
@@ -730,10 +859,20 @@ class LogosInterpreter(Interpreter[Any, Any]):
             if isinstance(container, Diptych):
                 container[self._diptych_key(idx)] = value
                 return
-            try:
-                container[int(idx) if isinstance(container, list) else idx] = value
-            except (IndexError, KeyError) as e:
-                raise LogosError(f"Anathema: Invalid mutation access: {e}")
+            if isinstance(container, list):
+                position = self._sequence_index(container, idx)
+                try:
+                    container[position] = value
+                except IndexError as e:
+                    raise LogosError(f"Anathema: Invalid mutation access: {e}")
+                return
+            if isinstance(container, str):
+                raise LogosError(
+                    "Anathema: Text is immutable; build a new Text instead of amending an index."
+                )
+            # Icons and module namespaces are plain dicts too, but `[]` would bypass the
+            # `_` guard, field types, closed records and module global types of `.name`.
+            raise LogosError(self._not_indexable_message(container, "amended"))
         else:
             raise LogosError("Schism: Invalid mutation target.")
 
@@ -774,7 +913,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
         icon_name = container.get("__icon__")
         if not icon_name:
             return
-        schema = self._icons.get(str(icon_name))
+        schema = self._icons.get(str(icon_name)) or self._foreign_icons.get(str(icon_name))
         if schema is None:
             return
         field_type = schema.get(field_name)
@@ -799,7 +938,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 return
 
     def _enforce_value_type(self, value: Any, type_name: str, context: str) -> None:
-        if type_name not in TypeCanon.KNOWN_DECL and type_name not in self._icons:
+        if (
+            type_name not in TypeCanon.KNOWN_DECL
+            and type_name not in self._icons
+            and type_name not in self._foreign_icons
+        ):
             raise LogosError(f"Canon Error: Unknown type '{type_name}' for '{context}'.")
 
         actual_type = TypeCanon.get_type_of_value(value)
@@ -857,10 +1000,34 @@ class LogosInterpreter(Interpreter[Any, Any]):
             if key not in obj:
                 raise LogosError(f"Anathema: Diptych has no key {logos_repr(key)}.")
             return obj[key]
-        try:
-            return obj[int(idx)] if isinstance(obj, (list, str)) else obj[idx]
-        except (IndexError, KeyError):
-            raise LogosError(f"Anathema: Index {idx} out of bounds.")
+        if isinstance(obj, (list, str)):
+            position = self._sequence_index(obj, idx)
+            try:
+                return obj[position]
+            except IndexError:
+                raise LogosError(f"Anathema: Index {position} out of bounds.")
+        raise LogosError(self._not_indexable_message(obj, "indexed"))
+
+    @staticmethod
+    def _sequence_index(container: Any, idx: Any) -> int:
+        """A Procession/Text index must be a HolyInt: ``xs[Verily]`` (``int(True) == 1``)
+        and ``xs[1.9]`` used to coerce silently, and ``xs["a"]`` raised a host error."""
+        if isinstance(idx, bool) or not isinstance(idx, int):
+            container_type = TypeCanon.get_type_of_value(container)
+            actual = TypeCanon.get_type_of_value(idx)
+            raise LogosError(
+                f"Canon Error: {container_type} index must be HolyInt, got {actual}."
+            )
+        return idx
+
+    @staticmethod
+    def _not_indexable_message(obj: Any, verb: str) -> str:
+        actual = TypeCanon.get_type_of_value(obj)
+        hint = " (use .name for icon fields and tradition exports)" if isinstance(obj, dict) else ""
+        return (
+            f"Anathema: {actual} cannot be {verb} with []; only a Procession, Text "
+            f"or Diptych can{hint}."
+        )
 
     # --- Expressions & Atoms ---
 

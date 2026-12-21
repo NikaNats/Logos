@@ -57,6 +57,14 @@ class OpCode(Enum):
     GET_ITEM = auto()
     ITER_INIT = auto()
     ITER_NEXT = auto()
+    # Checks that the stack top is a Bool, naming the construct (`discern`/`chant`) in the
+    # error exactly as the AST visitor does. Leaves the value on the stack.
+    ASSERT_CONDITION = auto()
+
+
+# Version of the JSON artifact produced by `BytecodeProgram.to_dict` (consumed by external
+# WASI runtimes). Bump it whenever opcodes or the instruction shape change.
+BYTECODE_FORMAT_VERSION = 2
 
 
 @dataclass
@@ -73,11 +81,13 @@ class BytecodeProgram:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "version": BYTECODE_FORMAT_VERSION,
             "instructions": [
                 {
                     "op": instruction.opcode.name,
                     "arg": instruction.arg,
                     "line": instruction.line,
+                    "column": instruction.column,
                 }
                 for instruction in self.instructions
             ]
@@ -211,6 +221,7 @@ class BytecodeCompiler:
         otherwise = node.children[2]
 
         self._compile_expr(condition)
+        self._emit(OpCode.ASSERT_CONDITION, "discern condition")
         jump_false_idx = self._emit(OpCode.JUMP_IF_FALSE, -1)
         self._compile_statement(then_block)
 
@@ -250,6 +261,7 @@ class BytecodeCompiler:
 
         loop_start = len(self._instructions)
         self._compile_expr(condition)
+        self._emit(OpCode.ASSERT_CONDITION, "chant condition")
         jump_end_idx = self._emit(OpCode.JUMP_IF_FALSE, -1)
         loop = _LoopContext(continue_target=loop_start, scope_depth=self._scope_depth)
         self._loops.append(loop)
@@ -547,6 +559,13 @@ class BytecodeVM:
                 if not stack:
                     raise LogosError("Schism: VM stack underflow during ASSERT_BOOL.")
                 interp._require_bool(stack[-1], cast(str, instruction.arg))
+                ip += 1
+                continue
+
+            if opcode == OpCode.ASSERT_CONDITION:
+                if not stack:
+                    raise LogosError("Schism: VM stack underflow during ASSERT_CONDITION.")
+                interp._enforce_value_type(stack[-1], "Bool", context=cast(str, instruction.arg))
                 ip += 1
                 continue
 

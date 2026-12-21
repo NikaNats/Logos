@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import json
 import os
 import sys
 from pathlib import Path
 from typing import Any
-
-from lark import Lark
 
 from logos_lang import (
     LOGOS_GRAMMAR,
@@ -58,10 +55,6 @@ __all__ = [
     "LogosInterpreter",
     "run_repl",
     "main",
-    "Lark",
-    "os",
-    "sys",
-    "ctypes",
 ]
 
 
@@ -129,10 +122,34 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("script", nargs="?", help="Path to the liturgy script (.lg)")
     parser.add_argument(
+        "script_args",
+        nargs="*",
+        help="Arguments for the script, visible to it as `argv`. Flags may come before or "
+        "after the script; put script arguments that start with '-' after '--'.",
+    )
+    parser.add_argument(
         "--unsafe-ffi", action="store_true", help="Enable permissive FFI bindings"
     )
     parser.add_argument(
-        "--allow-lib", action="append", default=[], help="Whitelist specific library for FFI"
+        "--allow-lib",
+        action="append",
+        default=[],
+        help="Allow an FFI library (its functions still need --allow-func).",
+    )
+    parser.add_argument(
+        "--allow-func",
+        action="append",
+        default=[],
+        metavar="LIB:FUNC",
+        help="Whitelist one FFI function, e.g. --allow-func m:cos (implies --allow-lib m).",
+    )
+    parser.add_argument(
+        "--allow-env",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Let env()/get_env read this environment variable ('*' for all). "
+        "Default: none; ungranted names read as unset.",
     )
     parser.add_argument(
         "--allow-unsafe-pointers",
@@ -206,13 +223,24 @@ def _configure_security(args: argparse.Namespace) -> SecurityContext:
     """Build and configure the SecurityContext from CLI flags."""
     security = SecurityContext.permissive() if args.unsafe_ffi else SecurityContext.strict()
 
+    for spec in args.allow_func:
+        lib, sep, func = spec.partition(":")
+        if not sep or not lib or not func:
+            raise LogosError(f"--allow-func expects LIB:FUNC (e.g. m:cos), got {spec!r}.")
+        security.allow_ffi = True
+        security.whitelist.setdefault(lib, set()).add(func)
+
     if args.allow_lib:
         security.allow_ffi = True
         for lib in args.allow_lib:
-            if lib not in security.whitelist:
-                security.whitelist[lib] = set()
+            security.whitelist.setdefault(lib, set())
         if any(len(security.whitelist.get(lib, set())) == 0 for lib in args.allow_lib):
-            print("☩ Warning: Library allowed via CLI but no functions whitelisted.")
+            print(
+                "☩ Warning: Library allowed via CLI but no functions whitelisted; "
+                "add --allow-func LIB:FUNC."
+            )
+
+    security.allowed_env = set(args.allow_env)
 
     if args.allow_unsafe_pointers:
         security.allow_unsafe_pointers = True
@@ -244,9 +272,13 @@ def _format_fatal(exc: BaseException) -> str:
 def main() -> None:
     """Entrypoint for the Logos interpreter CLI."""
     parser = _build_arg_parser()
-    args = parser.parse_args()
+    # Intermixed: interpreter flags may appear before or after the script and its arguments.
+    args = parser.parse_intermixed_args()
 
-    security = _configure_security(args)
+    try:
+        security = _configure_security(args)
+    except LogosError as exc:
+        parser.error(str(exc))
     trusted_lsp_types = _load_trusted_lsp_types(args.lsp_type_elision_file)
 
     interpreter = LogosInterpreter(
@@ -255,6 +287,7 @@ def main() -> None:
         execution_engine=args.execution_engine,
         enable_static_type_elision=not args.disable_static_type_elision,
         trusted_lsp_types=trusted_lsp_types,
+        script_args=args.script_args,
     )
 
     if not args.script:

@@ -11,6 +11,19 @@ from .models import ForeignFunction, SecurityContext
 # A logical library name: optional `lib` prefix, a base name, and an optional shared-library
 # suffix (`.so`, `.so.6`, `.dll`, `.dylib`). Anything else (e.g. `libc.evil.so`) is rejected,
 # because the whitelist is matched on the base name while the loader uses the full name.
+_INT_RANGES = {
+    ctypes.c_int: (-(2 ** (8 * ctypes.sizeof(ctypes.c_int) - 1)),
+                   2 ** (8 * ctypes.sizeof(ctypes.c_int) - 1) - 1),
+    ctypes.c_longlong: (-(2**63), 2**63 - 1),
+}
+
+
+def _type_name(value: Any) -> str:
+    from .types import TypeCanon
+
+    return TypeCanon.get_type_of_value(value)
+
+
 _LIB_NAME = re.compile(r"(?:lib)?([A-Za-z0-9_+-]+)(?:\.so(?:\.\d+)*|\.dll|\.dylib)?", re.IGNORECASE)
 
 
@@ -89,8 +102,10 @@ class FFIManager:
             "HolyFloat": ctypes.c_double,
             "Float": ctypes.c_double,
             "Double": ctypes.c_double,
+            # HolyInt is a 64-bit C `long long`; Int is a C `int` (32-bit on every
+            # supported ABI), so `abs(n: Int) -> Int` matches `int abs(int)`.
             "HolyInt": ctypes.c_longlong,
-            "Int": ctypes.c_longlong,
+            "Int": ctypes.c_int,
             "Bool": ctypes.c_bool,
             "Verily": ctypes.c_bool,
             "Nay": ctypes.c_bool,
@@ -180,9 +195,23 @@ class FFIManager:
                 else:
                     c_args.append(str(val).encode("utf-8"))
             elif c_type == ctypes.c_double:
+                if isinstance(val, bool) or not isinstance(val, (int, float)):
+                    raise LogosError(
+                        f"Canon Error: Apocrypha expects a number, got {_type_name(val)}."
+                    )
                 c_args.append(float(val))
-            elif c_type == ctypes.c_longlong:
-                c_args.append(int(val))
+            elif c_type in _INT_RANGES:
+                if isinstance(val, bool) or not isinstance(val, int):
+                    raise LogosError(
+                        f"Canon Error: Apocrypha expects a whole number, got {_type_name(val)}."
+                    )
+                low, high = _INT_RANGES[c_type]
+                if not low <= val <= high:
+                    # ctypes would truncate silently.
+                    raise LogosError(
+                        f"Canon Error: {val} does not fit the Apocrypha C integer parameter."
+                    )
+                c_args.append(val)
             else:
                 c_args.append(val)
         return c_args
@@ -193,6 +222,11 @@ class FFIManager:
             return ctypes.c_char_p
         if isinstance(val, bool):
             return ctypes.c_bool
-        if isinstance(val, (int, float)):
+        if isinstance(val, int):
+            return ctypes.c_longlong
+        if isinstance(val, float):
             return ctypes.c_double
-        return ctypes.c_double
+        raise LogosError(
+            f"Canon Error: Cannot pass a {_type_name(val)} to an Apocrypha function; "
+            "declare explicit parameter types."
+        )

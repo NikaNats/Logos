@@ -1,12 +1,12 @@
 import os
-import sys
 import time
 from pathlib import PurePath
-from typing import IO, TYPE_CHECKING, Any, Dict, Union
+from typing import IO, TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from .exceptions import LogosError, LogosExit, SecurityError
 
 if TYPE_CHECKING:
+    from .models import SecurityContext
     from .scope import ScopeManager
 
 
@@ -173,20 +173,54 @@ def _remove_key(d: Any, key: Any) -> Any:
     return entries.pop(key)
 
 
+class ScrollQuota:
+    """Open-scroll budget shared by a program and every module it imports.
+
+    Each module runs in its own interpreter (and StdLib); without a shared budget every
+    module got its own 64-scroll allowance.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.open = 0
+
+
 class StdLib:
     MAX_OPEN_SCROLLS = 64
 
-    def __init__(self, base_path: str) -> None:
+    def __init__(
+        self,
+        base_path: str,
+        security: Optional["SecurityContext"] = None,
+        script_args: Optional[List[str]] = None,
+        quota: Optional[ScrollQuota] = None,
+    ) -> None:
         self.base_path = base_path
+        self.security = security
+        self.script_args = list(script_args or [])
+        self.quota = quota if quota is not None else ScrollQuota(self.MAX_OPEN_SCROLLS)
         self._fds: Dict[int, IO[str]] = {}
         self._next_fd = 3
+
+    def _env_allowed(self, key: str) -> bool:
+        """Environment reads are default-deny: only names granted by
+        ``SecurityContext.allowed_env`` (``--allow-env``; ``*`` grants all) are visible."""
+        if self.security is None:
+            return False
+        allowed = self.security.allowed_env
+        return "*" in allowed or key in allowed
 
     def register_into(self, scope: "ScopeManager") -> None:
         def now_fn() -> int:
             return int(time.time() * 1000)
 
         def env_fn(key: Any) -> str:
-            return os.environ.get(str(key), "")
+            name = _text(key, "env")
+            # A name that is not granted reads exactly like an unset variable, so scripts
+            # can neither read secrets (tokens, cloud keys) nor probe which ones exist.
+            if not self._env_allowed(name):
+                return ""
+            return os.environ.get(name, "")
 
         scope.register_builtin("now", now_fn)
         scope.register_builtin("env", env_fn)
@@ -220,7 +254,7 @@ class StdLib:
         scope.register_builtin("__values", lambda d: list(_diptych(d, "values").values()))
         scope.register_builtin("__has_key", _has_key)
         scope.register_builtin("__remove_key", _remove_key)
-        scope.register_builtin("argv", sys.argv[2:] if len(sys.argv) > 2 else [])
+        scope.register_builtin("argv", list(self.script_args))
 
     def _open(self, path: str, mode: Union[int, str]) -> int:
         base = os.path.realpath(os.path.abspath(self.base_path))
@@ -233,8 +267,11 @@ class StdLib:
             raise SecurityError("Security Violation: Path traversal blocked.")
 
         try:
-            mode_str = _SCROLL_MODES[int(mode)]
-        except (KeyError, TypeError, ValueError):
+            # Only a HolyInt selects a mode: Verily/Nay or 1.9 used to coerce silently.
+            if isinstance(mode, bool) or not isinstance(mode, int):
+                raise TypeError(mode)
+            mode_str = _SCROLL_MODES[mode]
+        except (KeyError, TypeError):
             raise LogosError(
                 f"Anathema: Invalid scroll mode {mode!r}; expected 0 (read), 1 (write) or 2 (append)."
             ) from None
@@ -242,9 +279,10 @@ class StdLib:
         if mode_str != "r" and (_is_write_protected(str(path)) or _is_write_protected(resolved)):
             raise SecurityError("Security Violation: Writing executable or source files is blocked.")
 
-        if len(self._fds) >= self.MAX_OPEN_SCROLLS:
+        if len(self._fds) >= self.MAX_OPEN_SCROLLS or self.quota.open >= self.quota.limit:
             raise LogosError(
-                f"Anathema: Too many open scrolls (limit {self.MAX_OPEN_SCROLLS}); close some first."
+                f"Anathema: Too many open scrolls (limit {self.quota.limit} per program, "
+                "imported traditions included); close some first."
             )
 
         try:
@@ -255,17 +293,20 @@ class StdLib:
         fd = self._next_fd
         self._fds[fd] = handle
         self._next_fd += 1
+        self.quota.open += 1
         return fd
 
     def close_all(self) -> None:
         """Close every scroll still open (called when an interpreter run ends)."""
         while self._fds:
             _, handle = self._fds.popitem()
+            self.quota.open -= 1
             handle.close()
 
     def _close(self, fd: int) -> None:
         f = self._fds.pop(_whole(fd, "close_scroll"), None)
         if f:
+            self.quota.open -= 1
             f.close()
 
     def _write(self, fd: int, content: str) -> bool:

@@ -22,6 +22,9 @@ class SecurityContext:
     # Extra directories `tradition` imports may resolve into, beyond the program's own
     # root and the bundled canon (`lib/`).
     import_roots: List[str] = field(default_factory=list)
+    # Environment variables `env(...)` may read (`--allow-env`). Default-deny: any other
+    # name reads as unset (""). "*" grants every variable.
+    allowed_env: Set[str] = field(default_factory=set)
     denylisted_ffi_symbols: Set[str] = field(
         default_factory=lambda: {
             "system",

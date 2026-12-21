@@ -1,0 +1,3 @@
+// Regression: an icon field named `__icon__` let `write` overwrite the nominal tag.
+icon Foo { __icon__: Text; } amen
+inscribe f = write Foo { __icon__ = "Bar" };

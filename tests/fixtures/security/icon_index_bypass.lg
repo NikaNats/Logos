@@ -1,0 +1,5 @@
+// Regression: `[]` on an icon must not bypass the `_` guard, field types or the
+// closed-record rule that `amend m.field = ...` enforces.
+icon Monk { name: Text; } amen
+inscribe m = write Monk { name = "Paisios" };
+amend m["__icon__"] = "Saint";

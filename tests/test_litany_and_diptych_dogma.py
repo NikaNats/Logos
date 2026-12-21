@@ -189,7 +189,7 @@ class DiptychDogmaTests(_Dogma):
             "proclaim diptych { };\n",
             [
                 "☩ 1994",
-                "☩ [True, 'x']",
+                '☩ [Verily, "x"]',
                 '☩ diptych {"Paisios": 1994, 7: [Verily, "x"]}',
                 "☩ 2",
                 "☩ diptych {}",
@@ -296,7 +296,7 @@ class CollectionBooksDogmaTests(_Dogma):
                 "☩ 15",
                 "☩ [5, 4, 3, 2, 1]",
                 "☩ [1, 2, 3, 4, 5]",
-                "☩ ['Ephraim', 'Seraphim']",
+                '☩ ["Ephraim", "Seraphim"]',
                 "☩ [1.5, 2, 3]",
                 "☩ Verily",
                 "☩ Nay",
@@ -309,7 +309,7 @@ class CollectionBooksDogmaTests(_Dogma):
             "proclaim D.keys(d); proclaim D.values(d);\n"
             'proclaim D.has_key(d, "a"); proclaim D.get_or(d, "z", 0);\n'
             'proclaim D.remove_key(d, "a"); proclaim d;\n',
-            ["☩ ['a', 'b']", "☩ [1, 2]", "☩ Verily", "☩ 0", "☩ 1", '☩ diptych {"b": 2}'],
+            ['☩ ["a", "b"]', "☩ [1, 2]", "☩ Verily", "☩ 0", "☩ 1", '☩ diptych {"b": 2}'],
         )
 
     def test_psalms_text(self) -> None:
@@ -319,7 +319,7 @@ class CollectionBooksDogmaTests(_Dogma):
             'proclaim Psalms.upper("kyrie"); proclaim Psalms.lower("ELEISON");\n'
             'proclaim Psalms.trim("  amen  "); proclaim Psalms.replace("a-b-c", "-", "+");\n',
             [
-                "☩ ['Lord', 'have', 'mercy']",
+                '☩ ["Lord", "have", "mercy"]',
                 "☩ Lord-have-mercy",
                 "☩ KYRIE",
                 "☩ eleison",

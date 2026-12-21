@@ -1,0 +1,4 @@
+// Regression: adding a name to a tradition alias was synced into the module's globals,
+// shadowing its builtins for every user of the module.
+tradition "std:psalms" as P;
+amend P.measure = mystery (x) { offer 0; } amen;

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from .exceptions import LogosError, SecurityError
 from .grammar import parse_source
 from .models import ModuleFunction, SecurityContext, UserFunction
+from .stdlib import ScrollQuota, StdLib
 
 if TYPE_CHECKING:
     from .interpreter import LogosInterpreter
@@ -99,6 +100,15 @@ class ModuleManager:
         # Module object, so its exports become visible once the cycle unwinds.
         self._loading: Dict[str, Module] = {}
         self.security: Optional[SecurityContext] = None
+        # One open-scroll budget for the whole program: every interpreter that uses this
+        # manager (the main program and each imported module) draws from it.
+        self.scroll_quota = ScrollQuota(StdLib.MAX_OPEN_SCROLLS)
+
+    def close_all(self) -> None:
+        """Release host resources held by every module interpreter (open scrolls)."""
+        for module in list(self._modules.values()) + list(self._loading.values()):
+            if module.interpreter is not None:
+                module.interpreter.stdlib.close_all()
 
     def load_module(
         self,
@@ -129,12 +139,23 @@ class ModuleManager:
             return self._loading[resolved_path]
         if not os.path.exists(resolved_path):
             raise LogosError(f"Schism: Tradition not found: {rel_path}")
+        if not os.path.isfile(resolved_path):
+            raise LogosError(f"Schism: Tradition '{rel_path}' is not a file.")
 
         module = Module(resolved_path, {})
         self._loading[resolved_path] = module
         try:
-            with open(resolved_path, "r", encoding="utf-8") as f:
-                source = f.read()
+            try:
+                with open(resolved_path, "r", encoding="utf-8") as f:
+                    source = f.read()
+            except UnicodeDecodeError:
+                raise LogosError(
+                    f"Schism: Tradition '{rel_path}' is not UTF-8 encoded Logos source."
+                ) from None
+            except OSError as exc:
+                raise LogosError(
+                    f"Schism: Tradition '{rel_path}' could not be read: {exc.strerror or exc}."
+                ) from None
 
             io_handler = parent_interp.io if parent_interp else None
             execution_engine = parent_interp.execution_engine if parent_interp else None
@@ -151,6 +172,7 @@ class ModuleManager:
                 execution_engine=execution_engine,
                 enable_static_type_elision=enable_static_type_elision,
                 trusted_lsp_types=trusted_lsp_types,
+                script_args=parent_interp.stdlib.script_args if parent_interp else None,
             )
             child_interp._current_file = resolved_path
             module.interpreter = child_interp

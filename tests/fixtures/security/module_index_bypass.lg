@@ -1,0 +1,4 @@
+// Regression: `[]` on a tradition alias must not bypass module global types or the
+// reserved `__icon__` tag.
+tradition "std:numeri" as N;
+amend N["__icon__"] = "Fake";

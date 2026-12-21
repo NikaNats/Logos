@@ -134,6 +134,77 @@ def _scoped_program_strategy():
     )
 
 
+STRUCT_PRELUDE = (
+    "icon Monk { name: Text; age: HolyInt; } amen\n"
+    'inscribe m = write Monk { name = "Paisios", age = 80 };\n'
+    'tradition "std:numeri" as N;\n'
+    "inscribe xs = [1, 2, 3];\n"
+    'inscribe d = diptych { "k": 1 };\n'
+    'inscribe s = "abc";\n'
+    "inscribe hits = 0;\n"
+    "mystery bump() { amend hits = hits + 1; offer hits; } amen\n"
+    'mystery as_text() -> Text { offer "t"; } amen\n'
+    "mystery as_int() -> HolyInt { offer 1; } amen\n"
+)
+
+
+def _structured_program_strategy():
+    """Programs over the constructs the expression fuzzer never generated: icons and
+    `write`, `amend` of attributes and items (on icons, module aliases, Text, numbers and
+    collections, with ill-typed indices), mysteries with typed returns and `offer` tail
+    calls into builtins/other mysteries, closures, `vigil`, `contemplate` and amends of
+    builtins. These are where the `[]`, `write`, TCO and `offer` holes lived."""
+    exprs = _expr_strategy()
+    containers = strategies.sampled_from(["m", "N", "xs", "d", "s", "hits", "bump"])
+    indices = strategies.sampled_from(
+        ['"__icon__"', '"name"', '"age"', '"extra"', '"k"', "0", "1", "-1", "9",
+         "Verily", "1.5", '"count"']
+    )
+    attrs = strategies.sampled_from(["name", "age", "extra", "__icon__", "count", "measure"])
+    type_names = strategies.sampled_from(
+        ["HolyInt", "Text", "Bool", "Monk", "Module", "Procession", "Diptych", "Mystery"]
+    )
+    callee = strategies.sampled_from(
+        ["as_text()", "as_int()", "bump()", "measure([bump()])", "N.count", "measure(s)"]
+    )
+    statements = strategies.one_of(
+        strategies.tuples(containers, indices, exprs).map(
+            lambda t: f"amend {t[0]}[{t[1]}] = {t[2]};"
+        ),
+        strategies.tuples(containers, indices).map(lambda t: f"proclaim {t[0]}[{t[1]}];"),
+        strategies.tuples(containers, attrs, exprs).map(
+            lambda t: f"amend {t[0]}.{t[1]} = {t[2]};"
+        ),
+        strategies.tuples(containers, attrs).map(lambda t: f"proclaim {t[0]}.{t[1]};"),
+        strategies.tuples(type_names, exprs).map(
+            lambda t: f"inscribe w = write {t[0]} {{ name = {t[1]} }};"
+        ),
+        strategies.tuples(type_names, callee).map(
+            lambda t: f"mystery f() -> {t[0]} {{ offer {t[1]}; }} amen\nproclaim f();"
+        ),
+        strategies.tuples(type_names, callee).map(
+            lambda t: f"inscribe g = mystery () -> {t[0]} {{ offer {t[1]}; }} amen;\n"
+            "proclaim g();"
+        ),
+        strategies.sampled_from(
+            [
+                "amend measure = mystery (x) { offer \"x\"; } amen;",
+                "inscribe n: HolyInt = measure(xs);",
+                "icon Module { x: HolyInt; } amen",
+                "icon Bad { _x: Text; } amen",
+                'amend d["self"] = d; proclaim d; proclaim d is d;',
+                "append(xs, xs); proclaim xs; proclaim xs is xs;",
+                "proclaim hits;",
+            ]
+        ),
+        exprs.map(lambda e: f"contemplate ({e}) {{ aspect 1: proclaim 1; aspect _: silence; }} amen"),
+    )
+    guarded = statements.map(lambda st: f"vigil {{ {st} }} confess e {{ proclaim e; }} amen")
+    return strategies.lists(
+        strategies.one_of(statements, guarded), min_size=1, max_size=10
+    ).map(lambda body: STRUCT_PRELUDE + "\n".join(body))
+
+
 def _observe(source: str, engine: str, elision: bool) -> tuple[str, str | None]:
     """Run a program and return (stdout, error message): the comparison key across engines.
 
@@ -203,6 +274,20 @@ class FuzzTests(unittest.TestCase):
         except logos_lang.BytecodeUnsupported:
             return
         self.assertEqual(_observe(source, "vm-strict", elision=True), reference, source)
+
+    @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+    @hypothesis.given(_structured_program_strategy())
+    def test_structured_programs_are_stable_and_elision_unobservable(self, source: str) -> None:
+        # No host exception may escape (they surface as "Unhandled host exception"), and
+        # static elision must not change what a program does.
+        try:
+            PARSER.parse(source)
+        except UnexpectedInput:
+            hypothesis.assume(False)
+            return
+        reference = _observe(source, "vm-hybrid", elision=True)
+        self.assertNotIn("Unhandled host exception", reference[1] or "", source)
+        self.assertEqual(_observe(source, "vm-hybrid", elision=False), reference, source)
 
     @hypothesis.given(strategies.text())
     def test_fuzz_interpreter_stability(self, trash_text: str) -> None:
