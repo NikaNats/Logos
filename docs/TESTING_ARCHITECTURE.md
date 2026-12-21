@@ -47,6 +47,7 @@ This document maps production-hardening test domains to concrete suites in this 
 - Coverage:
   - Grammar-aware recursive generation for syntactically valid, semantically chaotic programs.
   - Interpreter invariant: valid generated programs may fail with `LogosError`/`SecurityError`, but must not leak unhandled native exceptions.
+  - Structured generator (`_structured_program_strategy`): icons and `write` (also of built-in type names), `amend`/read through `.attr` and `[]` on icons, module aliases, Text, numbers and collections with ill-typed indices, typed mysteries and closures whose `offer` tail-calls builtins or other mysteries, `vigil`, `contemplate`, cyclic values and amended builtins; checked for no host-exception leaks and elision on/off parity.
 
 ## 3) Out-of-Process FFI Resilience
 
@@ -89,6 +90,14 @@ This document maps production-hardening test domains to concrete suites in this 
   shadowing, module export sync and cyclic imports, import-root containment, closed icon
   records, Bool/number equality, `vigil` vs `SecurityError`, `depart` as `LogosExit`, scroll
   limits/modes/protected writes, and error source locations on both engines.
+- File: `tests/test_audit_hardening.py` (with `tests/fixtures/security/*_bypass.lg`,
+  `write_builtin_forgery.lg`, `icon_reserved_field.lg`, `module_export_injection.lg`)
+- Coverage: `[]` cannot bypass icon/module guards, `write` cannot forge built-in values,
+  tail calls keep every return type, `offer` evaluates arguments once, amended builtins are
+  not trusted by static elision, aliased imports do not leak types/icons, closed module
+  namespaces, a program-wide scroll quota closed with the program, directory/binary imports,
+  default-deny `env`, recursion-policy bounds, cyclic values, HolyInt-only indices, FFI
+  signatures (`Int` = C `int`), `--allow-func`/`--allow-env`/`argv` CLI handling.
 - Engine parity: `tests/test_scoping_and_icons_dogma.py` and `tests/test_type_enforcement_dogma.py`
   run every dogma under both `visitor` and `vm-hybrid`.
 

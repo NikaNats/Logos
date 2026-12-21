@@ -1,8 +1,12 @@
-# Run with: uv run logos examples/foreign_cos_demo.lg --unsafe-ffi --allow-inferred-ffi-signatures
+# Run with: uv run logos examples/foreign_cos_demo.lg --unsafe-ffi
 # Great Commission demo: calling a C math function via apocrypha.
-# Windows: msvcrt.dll provides cos(double) -> double
+# cos(double) -> double lives in libm ("m") on Linux/macOS and msvcrt on Windows.
 
-apocrypha "msvcrt.dll" mystery cos();
+vigil {
+    apocrypha "m" mystery cos(x: Float) -> Float;
+} confess unavailable {
+    apocrypha "msvcrt.dll" mystery cos(x: Float) -> Float;
+} amen
 
 mystery main() -> Void {
   inscribe x: HolyFloat = 0.0;

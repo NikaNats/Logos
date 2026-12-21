@@ -346,6 +346,28 @@ Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
 - A Diptych equals only another Diptych with equal entries; it is never an icon.
 - `measure(d)` is its entry count. It prints as `diptych {"key": value, …}`.
 
+## 6.4.0.2 Indexing (`x[i]`) and printing
+
+- Only a Procession, Text or Diptych can be indexed. A Procession or Text index MUST be a
+  HolyInt (Bool and HolyFloat indices are type errors, never coerced); negative indices
+  count from the end. Out-of-range indices are runtime errors.
+- `amend x[i] = v` is valid for a Procession or Diptych. Text is immutable. Icons and alias
+  namespaces are never indexable (read and write them with `.name`, which applies the
+  underscore, field-type, closed-record and module-type rules).
+- `proclaim` prints Text raw; Processions and Diptychs print in Logos notation at every
+  depth (`[Verily, "x"]`, `diptych {"k": [1]}`). A value that contains itself prints the
+  repeated reference as `[...]` / `diptych {...}`, and `is` on cyclic values terminates.
+
+## 6.4.0.3 Casts (`transfigure`)
+
+- `into HolyInt` / `into HolyFloat` convert numbers and numeric Text (`"12"`); anything else
+  is a runtime error.
+- `into Text` renders the value (`transfigure 1 into Text` is `"1"`).
+- `into Bool` is truthiness, not parsing: `0`, `0.0`, `""`, an empty Procession or Diptych
+  and Void become `Nay`; every other value becomes `Verily`. In particular
+  `transfigure "Nay" into Bool` is `Verily` (a non-empty Text). Compare Text explicitly
+  (`t is "Verily"`) to parse it.
+
 ## 6.4.1 Conditional Chains
 
 - `discern (c) B amen` without `otherwise` executes B when c is Verily and does nothing otherwise.
@@ -372,6 +394,9 @@ Construction-time guarantees:
 
 - All declared schema fields MUST be provided and satisfy declared types.
 - Rejects any undeclared extra fields (strict closed record behavior).
+- Only declared icons can be written: `write HolyInt { … }`, `write Module {}` and other
+  built-in type names are errors, and built-in type names cannot be declared as icons.
+- Field names starting with `_` are reserved (the `__icon__` nominal tag) and cannot be declared.
 
 Assignment-level behavior:
 
@@ -379,6 +404,17 @@ Assignment-level behavior:
 - Untyped Mystery actual values are incompatible with canonical declared types and checked Nominal Icon types.
 
 ## 7. Execution and Memory Model
+
+## 7.0 Program Entry
+
+- A program runs its top-level statements in order. Afterwards, if the program defines a
+  mystery named `main`, it is invoked once with no arguments (the CLI and test harnesses
+  both do this). Imported modules never have their `main` invoked.
+- `argv` is the Procession of Text arguments given after the script on the command line
+  (`logos prog.lg a b` gives `["a", "b"]`; interpreter flags may appear anywhere; script
+  arguments that start with `-` go after `--`).
+- `env(name)` is default-deny: it returns the variable's value only for names granted with
+  `--allow-env NAME` (`*` for all); any other name reads as unset (`""`).
 
 ## 7.1 Environments and Scope (lexical)
 
@@ -458,7 +494,7 @@ Consequences:
   non-Logos (host) values are never mutable. Values other than icons and alias namespaces
   (Text, numbers, Procession, functions) have no readable attributes either.
 - Writing through an alias (`amend Mod.x = v`) is checked against the type the module
-  declared for `x`.
+  declared for `x`, and `x` must already be an export: alias namespaces are closed.
 - Every binding honours a type already declared for the name: `inscribe`, `amend`, a
   `mystery` definition and an un-aliased `tradition` import all fail with a type mismatch
   instead of silently replacing a typed variable with a value of another type.
@@ -467,7 +503,11 @@ Consequences:
 
 Eligible tail calls:
 
-- A call in direct tail-return position (offer f(...)) is trampoline-eligible.
+- A call in direct tail-return position (offer f(...)) is trampoline-eligible when `f` is a
+  mystery of the same file. Any other callee (builtin, module or foreign function) is called
+  normally; its arguments are evaluated exactly once either way.
+- A function that returns through a tail call still enforces its own declared return type:
+  the final value must satisfy every return type along the chain, not only the last callee's.
 
 Execution model:
 
@@ -481,7 +521,9 @@ Deterministic guarantees:
 Non-guarantees:
 
 - Non-tail recursive calls are not trampoline-optimized; they are limited by
-  `LOGOS_MAX_RECURSION` (default 1000, reported as `Pride: Recursion depth exceeded`).
+  `LOGOS_MAX_RECURSION` (default 1000, at most 10000, reported as `Pride: Recursion depth
+  exceeded`). An invalid or out-of-range value is an error when the interpreter starts.
+  `LOGOS_MAX_TCO` bounds trampoline hops (default 1000000) and is read once at start.
 - Implementations may enforce safety limits on trampoline hops.
 - External effects (FFI, host I/O timing, floating-point host behavior) can affect observable behavior outside pure expression semantics.
 

@@ -1,6 +1,11 @@
-# Run with: uv run logos examples/transfiguration_test.lg --unsafe-ffi --allow-inferred-ffi-signatures
-# Link the C math library (msvcrt on Windows, m on Linux)
-apocrypha "msvcrt" mystery cos();
+# Run with: uv run logos examples/transfiguration_test.lg --unsafe-ffi
+# Link the C math library (m on Linux/macOS, msvcrt on Windows). The declared
+# Float parameter converts the HolyInt counter to a C double.
+vigil {
+    apocrypha "m" mystery cos(x: Float) -> Float;
+} confess unavailable {
+    apocrypha "msvcrt" mystery cos(x: Float) -> Float;
+} amen
 
 inscribe counter = 0;
 

@@ -82,13 +82,17 @@ Standard library, imported with `std:`: `genesis` (time, environment, files), `n
 Programs are sandboxed by default:
 - **File access** stays inside the script's directory, and scripts can't write code files (`.py`, `.lg`, `.dll`, …).
 - **Imports** resolve only inside that directory and `std:`; grant more with `--import-root DIR`.
+- **Environment variables** are hidden: `env()` reads a variable only when granted with `--allow-env NAME` (`*` for all); others read as unset.
 - **Sandbox violations** can't be caught by `vigil`.
 - **Native code** (`apocrypha`, via ctypes) is disabled unless you opt in:
 
 ```bash
 logos program.lg --unsafe-ffi                                # allow whitelisted libc/libm math functions
 logos program.lg --unsafe-ffi --require-os-sandbox-for-ffi   # ...only inside an attested OS sandbox
+logos program.lg --allow-func m:cos                          # allow one function of one library
 ```
+
+`--require-os-sandbox-for-ffi` checks an attestation environment variable set by whoever launches Logos; it does not detect the sandbox itself. Arguments after the script reach it as `argv` (`logos program.lg a b`; use `--` before arguments that start with `-`).
 
 `logos --help` lists every option, including the bytecode VM (`--execution-engine vm-strict`) and bytecode/WASI output (`--emit-bytecode`, `--execution-target wasi`).
 
