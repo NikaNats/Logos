@@ -117,8 +117,19 @@ const REGEX_ICON_DECL = /\bicon\s+([A-Z][A-Za-z0-9_]*)/g;
 const REGEX_VARIABLE_DECL = /\binscribe\s+([A-Za-z_]\w*)/g;
 const REGEX_CALL = /\b([A-Za-z_][A-Za-z0-9_]*)\s*(?=\()/g;
 // `d` flag: match.indices gives exact capture offsets (no indexOf guessing).
-const REGEX_TYPED_INSCRIBE = /\binscribe\s+([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)\s*=\s*(.+?);/d;
-const REGEX_AMEND = /\bamend\s+([A-Za-z_]\w*)\s*=\s*(.+?);/d;
+// The assigned expression runs to the first `;` outside a string literal, so
+// `inscribe s: Text = "a;b";` sees the whole literal rather than `"a`.
+const EXPR_UNTIL_SEMICOLON = String.raw`((?:"(?:[^"\\]|\\.)*"|[^";])+?)`;
+const REGEX_TYPED_INSCRIBE = new RegExp(
+  String.raw`\binscribe\s+([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)\s*=\s*` +
+    EXPR_UNTIL_SEMICOLON +
+    ";",
+  "d"
+);
+const REGEX_AMEND = new RegExp(
+  String.raw`\bamend\s+([A-Za-z_]\w*)\s*=\s*` + EXPR_UNTIL_SEMICOLON + ";",
+  "d"
+);
 const REGEX_STRING_ARITH = /"(?:[^"\\]|\\.)*"\s*[-*\/]\s*\d+/;
 const REGEX_INSCRIBE =
   /\binscribe\s+([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_]\w*))?\s*=\s*(.+?)\s*;?\s*$/d;

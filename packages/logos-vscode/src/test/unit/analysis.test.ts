@@ -57,6 +57,17 @@ suite("computeDiagnostics", () => {
     assert.deepStrictEqual(computeDiagnostics('proclaim 1; # amend y = "a" - 1;'), []);
   });
 
+  test("semicolons inside string literals do not end the expression", () => {
+    assert.deepStrictEqual(computeDiagnostics('inscribe s: Text = "a;b";'), []);
+    assert.deepStrictEqual(
+      computeDiagnostics('inscribe s: Text = "x";\namend s = "a;b" + "c";'),
+      []
+    );
+    const diags = computeDiagnostics('inscribe n: HolyInt = "a;b";');
+    assert.strictEqual(diags.length, 1);
+    assert.match(diags[0]!.message, /declared HolyInt but assigned Text/);
+  });
+
   test("accepts compatible assignments", () => {
     assert.deepStrictEqual(computeDiagnostics("inscribe f: HolyFloat = 3;"), []);
     assert.deepStrictEqual(computeDiagnostics('inscribe s: String = "ok";'), []);

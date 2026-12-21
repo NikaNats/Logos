@@ -156,38 +156,16 @@ def _diag_from_node(node: Tree[Any], msg: str, severity: DiagnosticSeverity) -> 
     return d
 
 
-def _collect_icon_schemas(tree: Tree[Any]) -> dict[str, dict[str, str]]:
-    icons: dict[str, dict[str, str]] = {}
-
-    def walk(node: object) -> None:
-        if not isinstance(node, Tree):
-            return
-        if node.data == "icon_def":
-            name = str(node.children[0])
-            fields: dict[str, str] = {}
-            for child in node.children[1:]:
-                if isinstance(child, Tree) and child.data == "field_decl":
-                    fields[str(child.children[0])] = str(child.children[1])
-            icons[name] = fields
-        for c in node.children:
-            walk(c)
-
-    walk(tree)
-    return icons
-
-
 def _collect_var_types(tree: Tree[Any]) -> dict[str, str]:
+    """Types of *global* declarations only: top-level typed ``inscribe`` statements.
+
+    Declarations inside mysteries and blocks are locals; flattening them into this map
+    leaked a function's local types into the global scope (and into other functions).
+    """
     types: dict[str, str] = {}
-
-    def walk(node: object) -> None:
-        if not isinstance(node, Tree):
-            return
-        if node.data == "inscribe" and len(node.children) == 3:
+    for node in tree.children:
+        if isinstance(node, Tree) and node.data == "inscribe" and len(node.children) == 3:
             types[str(node.children[0])] = str(node.children[1])
-        for c in node.children:
-            walk(c)
-
-    walk(tree)
     return types
 
 
@@ -419,7 +397,22 @@ def _typecheck(tree: Tree[Any]) -> list[Diagnostic]:
             walk(c)
 
     walk(tree)
-    return diags
+    # A nested expression is checked both as part of its parent and on its own; report
+    # each problem once.
+    unique: list[Diagnostic] = []
+    seen: set[tuple[int, int, int, int, str]] = set()
+    for d in diags:
+        key = (
+            d.range.start.line,
+            d.range.start.character,
+            d.range.end.line,
+            d.range.end.character,
+            d.message,
+        )
+        if key not in seen:
+            seen.add(key)
+            unique.append(d)
+    return unique
 
 
 def validate(ls: LanguageServer, uri: str) -> None:
@@ -456,8 +449,9 @@ def validate(ls: LanguageServer, uri: str) -> None:
         col = (e.column or 1) - 1
         diags = [_make_diag(line, col, e.message)]
     except Exception as e:
-        line = getattr(e, "line", 1) - 1
-        col = getattr(e, "column", 1) - 1
+        # LogosError carries line/column attributes that may be None.
+        line = max((getattr(e, "line", None) or 1) - 1, 0)
+        col = max((getattr(e, "column", None) or 1) - 1, 0)
         diags = [_make_diag(line, col, str(e).split("\n")[0])]
     _publish_diags(ls, uri, diags)
 

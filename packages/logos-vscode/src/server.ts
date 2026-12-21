@@ -75,5 +75,10 @@ documents.onDidChangeContent((change) => {
   });
 });
 
+// A closed document's diagnostics would otherwise linger in the Problems panel.
+documents.onDidClose((event) => {
+  connection.sendDiagnostics({ uri: event.document.uri, diagnostics: [] });
+});
+
 documents.listen(connection);
 connection.listen();

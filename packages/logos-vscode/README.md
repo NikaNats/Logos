@@ -21,7 +21,7 @@ You should see highlighting for:
 - `proclaim` (keyword)
 - `Verily` / `Nay` (constants)
 - Strings in `"..."`
-- `//` line comments
+- `//` and `#` line comments (Toggle Line Comment inserts `//`: VS Code allows one line-comment token per language)
 
 You should also see type inlay hints such as `: HolyInt` after declarations like:
 

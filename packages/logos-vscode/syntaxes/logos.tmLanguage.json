@@ -80,7 +80,7 @@
             "patterns": [
                 {
                     "name": "support.type.logos",
-                    "match": "\\b(HolyInt|Int|HolyFloat|Float|Double|Text|String|Bool|Procession|Mystery)\\b"
+                    "match": "\\b(HolyInt|Int|HolyFloat|Float|Double|Text|String|Bool|Procession|Diptych|Module|Mystery)\\b"
                 },
                 {
                     "name": "support.function.builtin.logos",
