@@ -94,7 +94,7 @@ logos program.lg --allow-func m:cos                          # allow one functio
 
 `--require-os-sandbox-for-ffi` checks an attestation environment variable set by whoever launches Logos; it does not detect the sandbox itself. Arguments after the script reach it as `argv` (`logos program.lg a b`; use `--` before arguments that start with `-`).
 
-`logos --help` lists every option, including the bytecode VM (`--execution-engine vm-strict`) and bytecode/WASI output (`--emit-bytecode`, `--execution-target wasi`).
+`logos --help` lists every option, including the execution engine (compiled by default, or `--execution-engine visitor`), the bytecode VM (`--execution-engine vm-strict`) and bytecode/WASI output (`--emit-bytecode`, `--execution-target wasi`).
 
 ## Editor support
 

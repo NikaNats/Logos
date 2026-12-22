@@ -1,7 +1,9 @@
 import os
 import re
 import sys
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
+
+from lark import Tree
 
 from .exceptions import LogosError, SecurityError
 from .grammar import parse_source
@@ -52,6 +54,22 @@ def _owned_by(value: Any, interpreter: Any) -> bool:
     return isinstance(value, UserFunction) and value.owner in (None, interpreter)
 
 
+def _rebindable_globals(tree: Tree[Any]) -> FrozenSet[str]:
+    """Every name a mystery of this program could rebind globally when it is called later.
+
+    Inside a mystery only ``amend name = …`` and ``apocrypha`` write globals; ``inscribe``,
+    nested mysteries and imports are local there. Over-approximate: a listed name may be a
+    local, but a global that can change is never missed.
+    """
+    names = set()
+    for node in tree.iter_subtrees():
+        if node.data == "mut_var":
+            names.add(str(node.children[0]))
+        elif node.data == "apocrypha":
+            names.add(str(node.children[1]))
+    return frozenset(names)
+
+
 class Module:
     def __init__(
         self,
@@ -66,25 +84,44 @@ class Module:
         self.types = types or {}
         self.icons = icons or {}
         self.interpreter = interpreter
+        # Names of globals the module's code can rebind after it has loaded.
+        self.rebindable: FrozenSet[str] = frozenset()
         self.exports["__icon__"] = "Module"
 
     def sync_exports(self) -> None:
+        """Publish the globals this module's mysteries may have rebound since it loaded."""
         if not self.interpreter:
             return
-        for k, v in self.interpreter.scope.globals.items():
-            if (
-                k in self.interpreter._builtin_snapshot
-                and v is self.interpreter._builtin_snapshot[k]
-            ):
-                continue
-            if _owned_by(v, self.interpreter):
-                current = self.exports.get(k)
-                if not (isinstance(current, ModuleFunction) and current.func is v):
-                    self.exports[k] = ModuleFunction(v, self.interpreter, self.exports)
-            else:
-                # Includes functions owned by another interpreter (e.g. a main-program
-                # callback stored by the module): they keep running against their own globals.
-                self.exports[k] = v
+        module_globals = self.interpreter.scope.globals
+        for k in self.rebindable:
+            if k in module_globals:
+                self._publish(k, module_globals[k])
+
+    def publish_all(self) -> None:
+        if self.interpreter:
+            for k, v in self.interpreter.scope.globals.items():
+                self._publish(k, v)
+
+    def _publish(self, k: str, v: Any) -> None:
+        interpreter = self.interpreter
+        assert interpreter is not None
+        if k in interpreter._builtin_snapshot and v is interpreter._builtin_snapshot[k]:
+            return
+        if _owned_by(v, interpreter):
+            current = self.exports.get(k)
+            if not (isinstance(current, ModuleFunction) and current.func is v):
+                self.exports[k] = ModuleFunction(v, interpreter, self.exports)
+        else:
+            # Includes functions owned by another interpreter (e.g. a main-program
+            # callback stored by the module): they keep running against their own globals.
+            self.exports[k] = v
+
+    def assign(self, name: str, value: Any) -> None:
+        """``amend Mod.name = value``: write the export and the module's own global."""
+        self.exports[name] = value
+        if self.interpreter is not None:
+            own = isinstance(value, ModuleFunction) and value.interpreter is self.interpreter
+            self.interpreter.scope.globals[name] = value.func if own else value
 
     def __getitem__(self, key: str) -> Any:
         return self.exports[key]
@@ -180,13 +217,8 @@ class ModuleManager:
             child_interp.visit(tree)
 
             # Fill the Module object handed out to any cyclic importer, in place.
-            exports = module.exports
-            for k, v in child_interp.scope.globals.items():
-                if k in child_interp._builtin_snapshot and v is child_interp._builtin_snapshot[k]:
-                    continue
-                exports[k] = (
-                    ModuleFunction(v, child_interp, exports) if _owned_by(v, child_interp) else v
-                )
+            module.publish_all()
+            module.rebindable = _rebindable_globals(tree)
             module.types = dict(child_interp._global_types)
             module.icons = dict(child_interp._icons)
             self._modules[resolved_path] = module

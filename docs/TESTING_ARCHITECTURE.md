@@ -99,7 +99,9 @@ This document maps production-hardening test domains to concrete suites in this 
   default-deny `env`, recursion-policy bounds, cyclic values, HolyInt-only indices, FFI
   signatures (`Int` = C `int`), `--allow-func`/`--allow-env`/`argv` CLI handling.
 - Engine parity: `tests/test_scoping_and_icons_dogma.py` and `tests/test_type_enforcement_dogma.py`
-  run every dogma under both `visitor` and `vm-hybrid`.
+  run every dogma under `compiled`, `visitor` and `vm-hybrid`.
+- `tests/test_compiled_engine.py`: the default `compiled` engine matches the visitor's output,
+  error text and error location on every fixture and example; module globals stay in sync.
 
 ## 6) Mutation Testing
 

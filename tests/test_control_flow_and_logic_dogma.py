@@ -14,9 +14,9 @@ from logos_lang.bytecode import OpCode
 PARSER = logos_lang.create_parser()
 
 # Programs here are fully lowered, so vm-strict proves the VM runs them without fallback.
-LOWERED_ENGINES = ("visitor", "vm-strict")
+LOWERED_ENGINES = ("compiled", "visitor", "vm-strict")
 # Alias calls go through attribute access, which only the visitor executes.
-ALL_ENGINES = ("visitor", "vm-hybrid")
+ALL_ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def _run(source: str, engine: str, base_path: str | None = None) -> list[str]:

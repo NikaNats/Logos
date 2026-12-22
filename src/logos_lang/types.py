@@ -1,4 +1,4 @@
-from typing import Any, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
 
 def unescape_string(raw_val: str) -> str:
@@ -203,3 +203,20 @@ class TypeCanon:
             return "Bool"
 
         return None
+
+
+# Declared types whose values always have exactly this host type, so `type(value) is …`
+# settles the common case of a type check. A miss proves nothing (a HolyFloat may hold an
+# int): the full check in TypeCanon decides.
+EXACT_HOST_TYPES: Dict[str, type] = {
+    "HolyInt": int,
+    "Int": int,
+    "HolyFloat": float,
+    "Float": float,
+    "Double": float,
+    "Text": str,
+    "String": str,
+    "Bool": bool,
+    "Procession": list,
+    "Diptych": Diptych,
+}

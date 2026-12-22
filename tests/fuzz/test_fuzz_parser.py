@@ -268,6 +268,8 @@ class FuzzTests(unittest.TestCase):
 
         reference = _observe(source, "visitor", elision=True)
         self.assertEqual(_observe(source, "visitor", elision=False), reference, source)
+        for elision in (True, False):
+            self.assertEqual(_observe(source, "compiled", elision=elision), reference, source)
 
         try:
             logos_lang.BytecodeCompiler().compile(tree)
@@ -288,6 +290,7 @@ class FuzzTests(unittest.TestCase):
         reference = _observe(source, "vm-hybrid", elision=True)
         self.assertNotIn("Unhandled host exception", reference[1] or "", source)
         self.assertEqual(_observe(source, "vm-hybrid", elision=False), reference, source)
+        self.assertEqual(_observe(source, "compiled", elision=True), reference, source)
 
     @hypothesis.given(strategies.text())
     def test_fuzz_interpreter_stability(self, trash_text: str) -> None:

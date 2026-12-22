@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Set
 
@@ -90,6 +91,16 @@ class SecurityContext:
         )
 
 
+@dataclass(frozen=True)
+class Signature:
+    """The parts of a mystery that are fixed by its source, whatever it closes over."""
+
+    params: List[str]
+    param_types: Dict[str, Optional[str]]
+    return_type: Optional[str]
+    body: Any
+
+
 # eq=False: function values are equal only to themselves (`f is f`), never to another
 # closure built from the same source with different captured state.
 @dataclass(frozen=True, repr=False, eq=False)
@@ -108,6 +119,17 @@ class UserFunction:
     # The interpreter whose globals the body sees (a module's own, for module functions
     # and closures created inside a module). None means "whoever calls it".
     owner: Optional["LogosInterpreter"] = field(default=None, repr=False)
+    # The body lowered by the `compiled` engine; None runs `body` on the visitor.
+    code: Optional[Callable[[], Any]] = field(default=None, repr=False)
+    # Derived once, because every call needs them. The frame maps each parameter to its
+    # declared type, or "" for an untyped one, which still shadows outer declarations.
+    has_typed_params: bool = field(init=False, repr=False)
+    param_type_frame: Dict[str, str] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        frame = {name: self.param_types.get(name) or "" for name in self.params}
+        object.__setattr__(self, "param_type_frame", frame)
+        object.__setattr__(self, "has_typed_params", any(frame.values()))
 
     def __repr__(self) -> str:
         return f"<mystery {self.name}>"
@@ -123,13 +145,14 @@ class ModuleFunction:
         return repr(self.func)
 
 
-@dataclass(frozen=True)
+# One of each is created per call, and creating a frozen dataclass is several times slower.
+@dataclass(slots=True)
 class TailCall:
     func: UserFunction
     args: List[Any]
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True)
 class ReturnValue:
     value: Any
 

@@ -6,8 +6,8 @@ from contextlib import redirect_stdout
 
 import logos_lang
 
-# Every dogma must hold on both engines; vm-hybrid runs lowered programs on the bytecode VM.
-ENGINES = ("visitor", "vm-hybrid")
+# Every dogma must hold on every engine; vm-hybrid runs lowered programs on the bytecode VM.
+ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 class ScopingAndIconsDogmaTests(unittest.TestCase):

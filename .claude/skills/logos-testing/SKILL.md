@@ -15,10 +15,10 @@ description: Write or extend tests for the Logos runtime — regression tests wi
 
 ## Engine parity is the main correctness risk
 
-The default engine (`vm-hybrid`) runs `BytecodeCompiler` + `BytecodeVM` and silently falls back to the AST visitor for unlowered constructs. A behavior fix applied to only one engine passes most tests. For any semantic change, test both explicitly:
+The default engine (`compiled`) runs closures built by `ClosureCompiler`; `visitor` is the reference; `vm-hybrid` runs `BytecodeCompiler` + `BytecodeVM` and silently falls back to the AST visitor for unlowered constructs. A behavior fix applied to only one engine passes most tests. For any semantic change, test each explicitly:
 
 ```python
-for engine in ("visitor", "vm-strict"):
+for engine in ("compiled", "visitor", "vm-strict"):
     with self.subTest(engine=engine):
         interp = logos_lang.LogosInterpreter(execution_engine=engine)
         ...

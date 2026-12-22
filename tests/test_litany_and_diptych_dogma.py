@@ -12,9 +12,9 @@ from logos_lang.bytecode import OpCode
 
 PARSER = logos_lang.create_parser()
 # Fully lowered programs: vm-strict proves the VM runs them without falling back.
-LOWERED_ENGINES = ("visitor", "vm-strict")
+LOWERED_ENGINES = ("compiled", "visitor", "vm-strict")
 # Programs that call mysteries or mutate items run on the visitor under vm-hybrid.
-ALL_ENGINES = ("visitor", "vm-hybrid")
+ALL_ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def _run(source: str, engine: str) -> list[str]:

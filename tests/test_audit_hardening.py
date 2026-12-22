@@ -26,7 +26,7 @@ from logos_lang.static_analysis import StaticTypeAnalyzer
 PARSER = logos_lang.create_parser()
 ROOT = Path(__file__).resolve().parents[1]
 SECURITY_FIXTURES = ROOT / "tests" / "fixtures" / "security"
-ENGINES = ("visitor", "vm-hybrid")
+ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def run(
