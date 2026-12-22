@@ -11,8 +11,9 @@ from lark.visitors import Interpreter
 from .bytecode import BytecodeCompiler, BytecodeProgram, BytecodeUnsupported, BytecodeVM
 from .exceptions import LogosError, SecurityError
 from .ffi import FFIManager
-from .grammar import check_loop_control
+from .grammar import check_loop_control, expand_intonations
 from .interfaces import ConsoleIO, IOHandler, _resolve_print
+from .intonation import render
 from .models import (
     AGAIN,
     DISMISS,
@@ -154,6 +155,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
 
     def visit(self, tree: Any) -> Any:
         if isinstance(tree, Tree) and tree.data == "start":
+            # Also done by parse_source; must precede the analysis, which reads the holes.
+            expand_intonations(tree, self._current_file)
             self._prepare_static_type_elision(tree)
             try:
                 return self._execute_start_tree(tree)
@@ -230,6 +233,7 @@ class LogosInterpreter(Interpreter[Any, Any]):
     def compile_bytecode(self, tree: Any) -> BytecodeProgram:
         if not isinstance(tree, Tree):
             raise LogosError("Bytecode compilation requires a parsed syntax tree.")
+        expand_intonations(tree, self._current_file)
         return self._bytecode_compiler.compile(tree)
 
     def _prepare_static_type_elision(self, tree: Tree[Any]) -> None:
@@ -1042,6 +1046,24 @@ class LogosInterpreter(Interpreter[Any, Any]):
         from .types import unescape_string
         raw_val = str(tree.children[0])[1:-1]
         return unescape_string(raw_val)
+
+    def intone(self, tree: Any) -> str:
+        """A raw node, met only when a subtree from ``create_parser()`` is visited alone."""
+        expand_intonations(tree, self._current_file)
+        return self.intonation(tree)
+
+    def intonation(self, tree: Any) -> str:
+        return "".join(self.visit(part) for part in tree.children)
+
+    def intoned(self, tree: Any) -> str:
+        return self._intone_value(self.visit(tree.children[0]), str(tree.children[1]))
+
+    def _intone_value(self, value: Any, spec: str) -> str:
+        """One ``{value:spec}`` of an ``intone`` text (shared by both engines)."""
+        try:
+            return render(value, self._format_value(value), spec)
+        except ValueError as exc:  # e.g. an int beyond Python's digit limit
+            raise LogosError(f"Canon Error: Cannot intone this value: {exc}") from exc
 
     def procession(self, tree: Any) -> List[Any]:
         return [self.visit(c) for c in tree.children]

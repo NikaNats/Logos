@@ -1,0 +1,52 @@
+// scriptorium.lg - The Copying of Scrolls (whole files by name)
+// Every mystery opens and closes the scroll itself. A failure is an Anathema that `vigil`
+// can catch. For reading or writing piece by piece, see open_scroll in genesis.lg.
+
+mystery recite(path) {
+    // The whole scroll as one Text.
+    offer __recite(path);
+} amen
+
+mystery verses(path) {
+    // The scroll's lines, without their line endings.
+    offer __verses(path);
+} amen
+
+mystery transcribe(path, text) {
+    // Writes the scroll anew, replacing what it held.
+    __transcribe(path, text);
+} amen
+
+mystery transcribe_verses(path, lines) {
+    // Writes each Text as one line.
+    discern (measure(lines) is 0) {
+        __transcribe(path, __join(lines, ""));
+    } otherwise {
+        __transcribe(path, __join(lines, "\n") + "\n");
+    } amen
+} amen
+
+mystery add_verse(path, line) {
+    // Adds one line at the end, beginning the scroll if there is none.
+    __add_verse(path, line);
+} amen
+
+mystery is_kept(path) {
+    // Verily when a scroll or skete of that name exists.
+    offer __is_kept(path);
+} amen
+
+mystery catalogue(path) {
+    // Sorted names in a directory ("." is the program's own); sketes end with "/".
+    offer __catalogue(path);
+} amen
+
+mystery found_skete(path) {
+    // Founds a directory, and any that must stand above it.
+    __found_skete(path);
+} amen
+
+mystery bury(path) {
+    // Lays a scroll to rest: the file is deleted and cannot be raised again.
+    __bury(path);
+} amen

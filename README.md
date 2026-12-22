@@ -20,7 +20,7 @@ mystery pray(monk: Monk, times: HolyInt) -> HolyInt {
 
 inscribe paisios = write Monk { name = "Paisios", prayers = 0 };
 inscribe total: HolyInt = pray(paisios, 3);
-proclaim paisios.name + " prayed " + (transfigure total into Text) + " times.";
+proclaim intone "{paisios.name} prayed {total} times.";
 
 discern (is_even(total)) {
     proclaim "An even rule.";
@@ -71,11 +71,12 @@ logos                 # interactive REPL (type `exit` to leave)
 | `vigil { } confess err { } amen` | try / catch |
 | `transfigure x into Text` | cast |
 | `tradition "file.lg";` / `tradition "std:numeri" as Numeri;` then `Numeri.max(1, 2)` | import |
+| `intone "Peace, {name}: {total:.2}"` | text with values woven in (`{x:>8}`, `{x:03}`, `{x:,}`) |
 | `is`, `is not`, `Verily`, `Nay` | equality, booleans |
 
 Types: `HolyInt`, `HolyFloat`, `Text`, `Bool`, `Procession` (list, `[1] + [2]`), `Diptych` (map, `diptych { "a": 1 }`, `d["a"]`), and your icons. Annotations are optional and enforced at runtime. Tail calls (`offer f(…);`) don't grow the stack.
 
-Standard library, imported with `std:`: `genesis` (time, environment, files), `numeri` (math), `psalms` (text: split, join, upper, trim…), `processions` (span, sort, map, filter, fold), `diptychs` (keys, values, get_or…), `canon` (legacy typed helpers). See the [API reference](docs/CANON_API_REFERENCE.md).
+Standard library, imported with `std:`: `genesis` (time, environment, files), `numeri` (math), `psalms` (text: split, join, upper, trim…), `processions` (span, sort, map, filter, fold), `diptychs` (keys, values, get_or…), `scriptorium` (read, write, list and delete whole files), `canon` (legacy typed helpers). See the [API reference](docs/CANON_API_REFERENCE.md).
 
 ## Security defaults
 

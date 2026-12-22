@@ -173,6 +173,13 @@ def _remove_key(d: Any, key: Any) -> Any:
     return entries.pop(key)
 
 
+def _scroll_error(name: str, deed: str, exc: OSError) -> LogosError:
+    """Names the path as the program wrote it, never the resolved host path."""
+    if isinstance(exc, FileNotFoundError):
+        return LogosError(f"Anathema: Scroll '{name}' was not found.")
+    return LogosError(f"Anathema: '{name}' could not be {deed}: {exc.strerror or 'I/O error'}.")
+
+
 class ScrollQuota:
     """Open-scroll budget shared by a program and every module it imports.
 
@@ -254,17 +261,118 @@ class StdLib:
         scope.register_builtin("__values", lambda d: list(_diptych(d, "values").values()))
         scope.register_builtin("__has_key", _has_key)
         scope.register_builtin("__remove_key", _remove_key)
+        # Whole scrolls by name (wrapped by std:scriptorium).
+        scope.register_builtin("__recite", self._recite)
+        scope.register_builtin("__verses", self._verses)
+        scope.register_builtin("__transcribe", self._transcribe)
+        scope.register_builtin("__add_verse", self._add_verse)
+        scope.register_builtin("__is_kept", self._is_kept)
+        scope.register_builtin("__catalogue", self._catalogue)
+        scope.register_builtin("__found_skete", self._found_skete)
+        scope.register_builtin("__bury", self._bury)
         scope.register_builtin("argv", list(self.script_args))
 
-    def _open(self, path: str, mode: Union[int, str]) -> int:
+    def _resolve(self, path: str) -> str:
+        """The real path of ``path``, which must lie inside the program's directory."""
+        if "\0" in path:
+            raise LogosError("Canon Error: A scroll's path may not contain a NUL character.")
         base = os.path.realpath(os.path.abspath(self.base_path))
-        abs_path = os.path.abspath(os.path.join(base, str(path)))
-        resolved = os.path.realpath(abs_path)
+        resolved = os.path.realpath(os.path.abspath(os.path.join(base, path)))
         try:
             if os.path.commonpath([base, resolved]) != base:
                 raise SecurityError("Security Violation: Path traversal blocked.")
         except ValueError:
             raise SecurityError("Security Violation: Path traversal blocked.")
+        return resolved
+
+    @staticmethod
+    def _guard_write(path: str, resolved: str) -> None:
+        if _is_write_protected(path) or _is_write_protected(resolved):
+            raise SecurityError("Security Violation: Writing executable or source files is blocked.")
+
+    # --- Whole scrolls (std:scriptorium). Unlike descriptors, every failure is raised. ---
+
+    def _recite(self, path: Any) -> str:
+        name = _text(path, "recite")
+        resolved = self._resolve(name)
+        try:
+            with open(resolved, "r", encoding="utf-8") as scroll:
+                return scroll.read()
+        except UnicodeDecodeError:
+            raise LogosError(f"Anathema: Scroll '{name}' is not UTF-8 text.") from None
+        except OSError as exc:
+            raise _scroll_error(name, "read", exc) from None
+
+    def _verses(self, path: Any) -> list[str]:
+        lines = self._recite(_text(path, "verses")).split("\n")
+        if not lines[-1]:
+            lines.pop()  # the last line's own ending does not begin another verse
+        return lines
+
+    def _write_scroll(self, path: str, text: str, mode: str) -> None:
+        resolved = self._resolve(path)
+        self._guard_write(path, resolved)
+        try:
+            # Checked first: opening for writing already empties the old scroll.
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise LogosError(
+                f"Canon Error: The text for scroll '{path}' cannot be written as UTF-8."
+            ) from None
+        try:
+            with open(resolved, mode, encoding="utf-8") as scroll:
+                scroll.write(text)
+        except OSError as exc:
+            raise _scroll_error(path, "written", exc) from None
+
+    def _transcribe(self, path: Any, text: Any) -> None:
+        self._write_scroll(_text(path, "transcribe"), _text(text, "transcribe"), "w")
+
+    def _add_verse(self, path: Any, line: Any) -> None:
+        self._write_scroll(_text(path, "add_verse"), _text(line, "add_verse") + "\n", "a")
+
+    def _is_kept(self, path: Any) -> bool:
+        return os.path.exists(self._resolve(_text(path, "is_kept")))
+
+    def _catalogue(self, path: Any) -> list[str]:
+        name = _text(path, "catalogue")
+        resolved = self._resolve(name)
+        try:
+            with os.scandir(resolved) as entries:
+                # A link is listed by name only: following it could look outside the sandbox.
+                return sorted(
+                    e.name + ("/" if e.is_dir(follow_symlinks=False) else "") for e in entries
+                )
+        except OSError as exc:
+            raise _scroll_error(name, "catalogued", exc) from None
+
+    def _found_skete(self, path: Any) -> None:
+        name = _text(path, "found_skete")
+        resolved = self._resolve(name)
+        try:
+            os.makedirs(resolved, exist_ok=True)
+        except OSError as exc:
+            raise _scroll_error(name, "founded", exc) from None
+
+    def _bury(self, path: Any) -> None:
+        name = _text(path, "bury")
+        resolved = self._resolve(name)
+        self._guard_write(name, resolved)
+        # Remove the named entry itself, so burying a link never deletes what it points to.
+        lexical = os.path.join(os.path.realpath(self.base_path), name)
+        parent, entry = os.path.split(os.path.abspath(lexical))
+        target = os.path.join(self._resolve(parent), entry)
+        if os.path.isdir(target) and not os.path.islink(target):
+            raise LogosError(f"Anathema: '{name}' is a skete, not a scroll; it cannot be buried.")
+        try:
+            os.remove(target)
+        except OSError as exc:
+            raise _scroll_error(name, "buried", exc) from None
+
+    # --- Scrolls by descriptor (std:genesis) ---
+
+    def _open(self, path: str, mode: Union[int, str]) -> int:
+        resolved = self._resolve(str(path))
 
         try:
             # Only a HolyInt selects a mode: Verily/Nay or 1.9 used to coerce silently.
@@ -276,8 +384,8 @@ class StdLib:
                 f"Anathema: Invalid scroll mode {mode!r}; expected 0 (read), 1 (write) or 2 (append)."
             ) from None
 
-        if mode_str != "r" and (_is_write_protected(str(path)) or _is_write_protected(resolved)):
-            raise SecurityError("Security Violation: Writing executable or source files is blocked.")
+        if mode_str != "r":
+            self._guard_write(str(path), resolved)
 
         if len(self._fds) >= self.MAX_OPEN_SCROLLS or self.quota.open >= self.quota.limit:
             raise LogosError(

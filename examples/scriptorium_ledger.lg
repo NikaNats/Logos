@@ -1,0 +1,29 @@
+// A candle ledger: intoned text (`intone`) and whole scrolls (`std:scriptorium`).
+tradition "std:scriptorium" as Scriptorium;
+tradition "std:psalms" as Psalms;
+
+inscribe ledger: Text = "candle_ledger.txt";
+inscribe offerings = diptych { "Paisios": 12, "Porphyrios": 7, "Seraphim": 1833 };
+
+Scriptorium.transcribe(ledger, "");
+litany name in offerings {
+    Scriptorium.add_verse(ledger, intone "{name},{offerings[name]}");
+} amen
+
+inscribe total: HolyInt = 0;
+litany line in Scriptorium.verses(ledger) {
+    inscribe parts = Psalms.split(line, ",");
+    inscribe name = parts[0];
+    inscribe count: HolyInt = transfigure parts[1] into HolyInt;
+    amend total = total + count;
+    proclaim intone "{name:.<14}{count:>7,}";
+} amen
+proclaim intone "{\"Total\":.<14}{total:>7,}";
+proclaim intone "Average: {total / measure(offerings):.2}";
+
+Scriptorium.bury(ledger);
+vigil {
+    Scriptorium.recite(ledger);
+} confess sin {
+    proclaim intone "Laid to rest. {sin}";
+} amen

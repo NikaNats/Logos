@@ -48,7 +48,7 @@
                 },
                 {
                     "name": "keyword.other.statement.logos",
-                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write|diptych)\\b"
+                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write|diptych|intone)\\b"
                 },
                 {
                     "name": "storage.type.logos",

@@ -176,7 +176,7 @@ class StaticTypeAnalyzer:
             literal = str(node.children[0]) if node.children else "0"
             return "HolyFloat" if "." in literal else "HolyInt"
 
-        if rule == "string":
+        if rule in {"string", "intonation"}:
             return "Text"
 
         # Logical operators either yield a Bool or raise, so "Bool" is sound for them.

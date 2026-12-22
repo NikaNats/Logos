@@ -173,6 +173,27 @@ proclaim P.sum(P.map([1, 2, 3], mystery (x) { offer x * x; } amen));   // ☩ 14
 `dismiss` and `again` act on the innermost loop of the same mystery and are rejected
 before the program runs if there is no such loop.
 
+### 1.4a Intoned text and scrolls
+
+`intone` weaves values into a text; `std:scriptorium` reads and writes whole files:
+
+```logos
+tradition "std:scriptorium" as Scriptorium;
+
+inscribe candles = diptych { "Paisios": 12, "Porphyrios": 7 };
+litany name in candles {
+    Scriptorium.add_verse("ledger.txt", intone "{name:.<14}{candles[name]:>4}");
+} amen
+litany line in Scriptorium.verses("ledger.txt") { proclaim line; } amen
+// ☩ Paisios.......  12
+// ☩ Porphyrios....   7
+
+proclaim intone "Oil: {2.5 * 3:.2}, {{braces}} stay.";   // ☩ Oil: 7.50, {braces} stay.
+```
+
+A quote inside a hole is written `\"` (`intone "{candles[\"Paisios\"]}"`); binding the value to
+a name first usually reads better.
+
 ### 1.5 Closures and function values
 
 Mysteries see the variables around their definition, never their caller's locals. A mystery
@@ -346,7 +367,7 @@ programs/
 ```
 
 The bundled canon ships inside the package (`src/logos_lang/lib/`: `canon.lg`, `genesis.lg`,
-`numeri.lg`, `psalms.lg`, `processions.lg`, `diptychs.lg`) and is imported by name with the
+`numeri.lg`, `psalms.lg`, `processions.lg`, `diptychs.lg`, `scriptorium.lg`) and is imported by name with the
 `std:` scheme, wherever the program lives:
 
 ```logos

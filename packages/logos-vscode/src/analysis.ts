@@ -41,6 +41,7 @@ const KEYWORD_LIST = [
   "dismiss",
   "again",
   "diptych",
+  "intone",
   "discern",
   "otherwise",
   "vigil",
@@ -376,7 +377,7 @@ export function inferType(expression: string): string | null {
   if (/^(Verily|Nay)$/.test(expr)) {
     return "Bool";
   }
-  if (/^"(?:[^"\\]|\\.)*"$/.test(expr)) {
+  if (/^(?:intone\s*)?"(?:[^"\\]|\\.)*"$/.test(expr)) {
     return "Text";
   }
   if (/^-?\d+\.\d+$/.test(expr)) {

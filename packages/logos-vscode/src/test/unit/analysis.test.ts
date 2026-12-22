@@ -205,6 +205,16 @@ suite("computeInlayHints / inferType", () => {
     }
   });
 
+  test("intone is a keyword and yields Text", () => {
+    assert.strictEqual(inferType('intone "{name} {d[\\"a\\"]:>4}"'), "Text");
+    assert.deepStrictEqual(computeDiagnostics('inscribe t: Text = intone "{n}; {m}";'), []);
+    const src = 'proclaim intone "{n}";';
+    const words = computeSemanticTokens(src)
+      .filter((t) => t.tokenType === "keyword")
+      .map((t) => tokenText(src, t));
+    assert.deepStrictEqual(words, ["proclaim", "intone"]);
+  });
+
   test("anonymous mysteries are function values", () => {
     assert.strictEqual(inferType("mystery (x) { offer x; } amen"), "Mystery");
     assert.strictEqual(inferType("mystery () -> HolyInt { offer 1; } amen"), "Mystery");

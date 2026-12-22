@@ -136,7 +136,7 @@ def _infer_literal_type(expr: object) -> str | None:
         if rule == "number":
             s = str(expr.children[0])
             return "HolyFloat" if "." in s else "HolyInt"
-        if rule == "string":
+        if rule in ("string", "intonation"):
             return "Text"
         if rule in ("verily", "nay"):
             return "Bool"
