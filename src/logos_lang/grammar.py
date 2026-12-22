@@ -1,10 +1,11 @@
 from functools import lru_cache
 from typing import Any
 
-from lark import Lark, Tree
+from lark import Lark, Token, Tree
 from lark.exceptions import UnexpectedCharacters, UnexpectedEOF, UnexpectedInput, UnexpectedToken
 
 from .exceptions import LogosError
+from .intonation import Hole, IntonationError, split_intonation
 
 LOGOS_GRAMMAR = r"""
     start: statement*
@@ -96,6 +97,7 @@ LOGOS_GRAMMAR = r"""
 
     atom: NUMBER  -> number
         | STRING  -> string
+        | "intone" STRING -> intone
         | "Verily" -> verily
         | "Nay"    -> nay
         | "[" (expr ("," expr)*)? "]"        -> procession
@@ -262,15 +264,99 @@ def check_loop_control(tree: Any, source_file: str | None = None) -> None:
             stack.extend((child, child_in_loop) for child in node.children)
 
 
+def _parse_hole(hole: Hole, source_file: str | None) -> Tree[Any]:
+    """Parse the expression of one ``{…}``, positioned relative to the hole's own text."""
+    parser = _cached_parser("expr")
+    try:
+        tree = parser.parse(hole.source)
+    except UnexpectedInput as err:
+        error = _syntax_error(parser, err, source_file)
+        # Inside a hole the text ends at the closing brace, not at the end of the file.
+        error.message = error.message.replace("end of file", "'}'")
+        error.args = (error.message,)
+        if getattr(getattr(err, "token", None), "type", "$END") == "$END":
+            error.column = len(hole.source) + 1
+        raise error from None
+    expand_intonations(tree, source_file)
+    return tree
+
+
+def _relocate(tree: Tree[Any], line: int, columns: list[int]) -> None:
+    """Move positions counted within a hole (always one line) to where the hole stands."""
+
+    def move(column: Any) -> Any:
+        return columns[min(column - 1, len(columns) - 1)] if isinstance(column, int) else column
+
+    seen: set[int] = set()
+    for node in tree.iter_subtrees():
+        spots: list[Any] = [c for c in node.children if isinstance(c, Token)]
+        if not node.meta.empty:
+            spots.append(node.meta)
+        for spot in spots:
+            if id(spot) in seen:
+                continue
+            seen.add(id(spot))
+            spot.line = spot.end_line = line
+            spot.column = move(spot.column)
+            spot.end_column = move(spot.end_column)
+
+
+def _expand_intonation(node: Tree[Any], source_file: str | None) -> None:
+    token: Any = node.children[0]
+    line = token.line or 1
+    first = (token.column or 1) + 1  # just past the opening quote
+
+    def fail(message: str, column: int) -> LogosSyntaxError:
+        return LogosSyntaxError(
+            message, category="SyntaxError", line=line, column=column, source_file=source_file
+        )
+
+    try:
+        parts = split_intonation(str(token)[1:-1])
+    except IntonationError as exc:
+        raise fail(f"Syntax Heresy: in intone, {exc.message}", first + exc.offset) from None
+
+    children: list[Any] = []
+    for part in parts:
+        if not isinstance(part, Hole):
+            literal = Token("STRING", f'"{part.raw}"', line=line, column=first + part.offset)
+            children.append(Tree("string", [literal]))
+            continue
+        columns = [first + offset for offset in part.columns]
+        try:
+            expr = _parse_hole(part, source_file)
+        except LogosSyntaxError as exc:
+            column = min((exc.column or 1) - 1, len(columns) - 1)
+            raise fail(exc.message, columns[column]) from None
+        _relocate(expr, line, columns)
+        children.append(Tree("intoned", [expr, Token("SPEC", part.spec)]))
+    node.data = "intonation"
+    node.children = children
+
+
+def expand_intonations(tree: Any, source_file: str | None = None) -> None:
+    """Replace each raw ``intone "…"`` node, in place, by an ``intonation`` node whose
+    children are ``string`` passages and ``intoned`` (expression, spec) holes.
+
+    Runs before any analysis, so holes are ordinary syntax to everything downstream.
+    Expanding an already expanded tree does nothing.
+    """
+    if isinstance(tree, Tree):
+        for node in list(tree.find_data("intone")):
+            _expand_intonation(node, source_file)
+
+
 def parse_source(source: str, start: str = "start", source_file: str | None = None) -> Tree[Any]:
     """Parse Logos source, turning Lark's errors into a located ``LogosSyntaxError``.
 
-    Also rejects ``dismiss`` / ``again`` outside a loop, which the grammar cannot express.
+    Also parses the ``{…}`` holes of ``intone`` texts, and rejects ``dismiss`` / ``again``
+    outside a loop, which the grammar cannot express.
     """
     parser = _cached_parser(start)
     try:
         tree = parser.parse(source)
     except UnexpectedInput as err:
         raise _syntax_error(parser, err, source_file) from None
+    expand_intonations(tree, source_file)
     check_loop_control(tree, source_file)
     return tree

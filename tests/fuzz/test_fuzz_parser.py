@@ -26,6 +26,12 @@ def _number_literals():
     return strategies.one_of(ints, floats)
 
 
+def _intone(expr: str, spec: str) -> str:
+    """``expr`` woven into a text; its quotes and backslashes are escaped once more."""
+    escaped = expr.replace("\\", "\\\\").replace('"', '\\"')
+    return f'intone "<{{{escaped}{spec}}}>"'
+
+
 def _expr_strategy():
     base = strategies.one_of(
         _number_literals(),
@@ -50,6 +56,9 @@ def _expr_strategy():
             strategies.tuples(child, child).map(lambda t: f"[{t[0]}, {t[1]}][{t[1]}]"),
             strategies.tuples(child, child).map(lambda t: f'diptych {{"k": {t[0]}}}["k"]'),
             child.map(lambda e: f"[{e}]"),
+            strategies.tuples(child, strategies.sampled_from(["", ":>6", ":.1", ":04"])).map(
+                lambda t: _intone(*t)
+            ),
         ),
         max_leaves=20,
     )

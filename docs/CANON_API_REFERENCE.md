@@ -13,6 +13,7 @@ It is intended as an implementation-level contract for users, tooling, and alter
 - Book of Psalms: `std:psalms` (text and sequence helpers)
 - Book of Processions: `std:processions` (list helpers, map/filter/fold)
 - Book of Diptychs: `std:diptychs` (map helpers)
+- Book of the Scriptorium: `std:scriptorium` (whole files by name)
 - Legacy Canon bundle: `std:canon` (typed helper set)
 
 Import behavior:
@@ -434,6 +435,33 @@ accept any mystery value, named or anonymous.
 | `get_or(d, key, fallback)` | value | `d[key]` if present, else `fallback`. |
 
 Every mystery checks that `d` is a Diptych: `Canon Error: keys expects a Diptych, got …`.
+
+## 4C. Book of the Scriptorium (`std:scriptorium`)
+
+Works with whole UTF-8 files by name; there is no descriptor to close. Use `std:genesis`
+(`open_scroll`, `read_passage`) to read or write piece by piece.
+
+| Mystery | Result | Notes |
+|---|---|---|
+| `recite(path)` | `Text` | The whole file (`__recite`). |
+| `verses(path)` | `Procession[Text]` | Its lines without line endings (`__verses`). |
+| `transcribe(path, text)` | Void | Creates or replaces the file (`__transcribe`). |
+| `transcribe_verses(path, lines)` | Void | Creates or replaces it, one line per Text. |
+| `add_verse(path, line)` | Void | Appends one line, creating the file if needed (`__add_verse`). |
+| `is_kept(path)` | `Bool` | Whether a file or directory exists (`__is_kept`). |
+| `catalogue(path)` | `Procession[Text]` | Sorted names in a directory; subdirectories end with `/` (`__catalogue`). |
+| `found_skete(path)` | Void | Creates a directory and its missing parents (`__found_skete`). |
+| `bury(path)` | Void | Deletes a file for good; a directory is refused (`__bury`). |
+
+Failure behavior:
+
+- Unlike `open_scroll`, which returns `0`, a routine failure raises a `LogosError` that `vigil`
+  can catch, e.g. `Anathema: Scroll 'psalter.txt' was not found.` It names the path as the
+  program wrote it, never the host's full path.
+- Paths obey the same sandbox as `__sys_open`: leaving the program's directory, directly or
+  through a link, and writing or burying an executable or source file are `SecurityError`s.
+- Burying a link removes the link, not what it points to.
+- Text that cannot be encoded as UTF-8 is refused before the old file is touched.
 
 ## 5. Built-in Mysteries (Runtime-Injected)
 

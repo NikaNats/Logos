@@ -60,11 +60,14 @@ class OpCode(Enum):
     # Checks that the stack top is a Bool, naming the construct (`discern`/`chant`) in the
     # error exactly as the AST visitor does. Leaves the value on the stack.
     ASSERT_CONDITION = auto()
+    # `intone`: render the stack top as Text under a format spec; join the top N Texts.
+    INTONE = auto()
+    JOIN_TEXT = auto()
 
 
 # Version of the JSON artifact produced by `BytecodeProgram.to_dict` (consumed by external
 # WASI runtimes). Bump it whenever opcodes or the instruction shape change.
-BYTECODE_FORMAT_VERSION = 2
+BYTECODE_FORMAT_VERSION = 3
 
 
 @dataclass
@@ -330,6 +333,18 @@ class BytecodeCompiler:
             self._emit(OpCode.PUSH_CONST, unescape_string(raw[1:-1]))
             return
 
+        if rule == "intonation":
+            for part in node.children:
+                if not isinstance(part, Tree):
+                    raise BytecodeUnsupported("Invalid intone passage.")
+                if part.data == "intoned":
+                    self._compile_expr(self._require_tree_child(part, 0))
+                    self._emit(OpCode.INTONE, str(part.children[1]))
+                else:
+                    self._compile_expr(part)
+            self._emit(OpCode.JOIN_TEXT, len(node.children))
+            return
+
         if rule == "verily":
             self._emit(OpCode.PUSH_CONST, True)
             return
@@ -591,6 +606,18 @@ class BytecodeVM:
             if opcode == OpCode.BUILD_LIST:
                 count = cast(int, instruction.arg)
                 stack.append(self._pop_n(stack, count, opcode))
+                ip += 1
+                continue
+
+            if opcode == OpCode.INTONE:
+                spec = cast(str, instruction.arg)
+                stack.append(interp._intone_value(self._pop(stack, opcode), spec))
+                ip += 1
+                continue
+
+            if opcode == OpCode.JOIN_TEXT:
+                count = cast(int, instruction.arg)
+                stack.append("".join(self._pop_n(stack, count, opcode)))
                 ip += 1
                 continue
 

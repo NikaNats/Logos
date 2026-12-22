@@ -41,6 +41,13 @@ This document maps production-hardening test domains to concrete suites in this 
   - Diptych literals, reads, item mutation, key rules, error messages, type identity.
   - `std:processions`, `std:diptychs` and the new `std:psalms` text helpers.
 
+### 1.4) Intoned text and the scriptorium
+
+- File: `tests/test_intone_and_scriptorium_dogma.py`
+- Coverage:
+  - `intone` holes, escapes, nesting, format specs and located syntax errors on both engines.
+  - `std:scriptorium` round trips, catchable failures, and sandbox escapes through paths and links.
+
 ## 2) AST-Aware Property-Based Testing
 
 - File: `tests/fuzz/test_fuzz_parser.py`

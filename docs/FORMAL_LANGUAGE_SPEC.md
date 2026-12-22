@@ -83,6 +83,7 @@ The following tokens are reserved as language keywords and MUST NOT be parsed as
 - dismiss
 - again
 - diptych
+- intone
 
 ## 3. Formal EBNF Grammar
 
@@ -171,6 +172,7 @@ Mutable         = Identifier
 Args            = Expr , { "," , Expr } ;
 Atom            = NumberLit
                 | StringLit
+                | "intone" , IntonedLit
                 | "Verily"
                 | "Nay"
                 | "[" , [ Expr , { "," , Expr } ] , "]"
@@ -189,6 +191,13 @@ Identifier      = (Letter | "_") , { Letter | Digit | "_" } ;
 TypeName        = Identifier ;
 NumberLit       = Digit , { Digit } , [ "." , Digit , { Digit } ] ;
 StringLit       = '"' , { StringChar } , '"' ;
+IntonedLit      = '"' , { StringChar - ("{" | "}") | "{{" | "}}" | Hole } , '"' ;
+Hole            = "{" , Expr , [ ":" , FormatSpec ] , "}" ;
+                  (* within a Hole, a quote or backslash is written \" or \\ *)
+FormatSpec      = [ [ AnyChar ] , ( "<" | ">" | "^" ) ] , [ "0" ] , [ Width ] ,
+                  [ "," ] , [ "." , Decimals ] ;   (* not empty *)
+Width           = Digit , { Digit } ;
+Decimals        = Digit , { Digit } ;
 ```
 
 ## 4. Operator Precedence and Associativity
@@ -357,6 +366,18 @@ Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
 - `proclaim` prints Text raw; Processions and Diptychs print in Logos notation at every
   depth (`[Verily, "x"]`, `diptych {"k": [1]}`). A value that contains itself prints the
   repeated reference as `[...]` / `diptych {...}`, and `is` on cyclic values terminates.
+
+## 6.4.0.2a Intoned text (`intone`)
+
+- `intone "…{e}…"` evaluates each hole left to right and yields a Text. Without a format spec
+  a value reads exactly as `proclaim` prints it. An ordinary string never interpolates.
+- `{{` and `}}` are literal braces. An unmatched brace, an empty hole, a comment inside a hole
+  and an unknown spec are syntax errors, reported at their own line and column.
+- Width pads (never cuts); numbers align right and everything else left unless `<`, `>` or `^`
+  says otherwise, with an optional fill character before it. At most 1000.
+- A leading `0`, `,` (thousands) and `.N` (exactly N decimals, at most 100) apply only to
+  HolyInt and HolyFloat; other types are runtime errors. A HolyInt is never rounded through
+  HolyFloat. `0` cannot be combined with an alignment or `,`.
 
 ## 6.4.0.3 Casts (`transfigure`)
 
