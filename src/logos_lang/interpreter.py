@@ -13,6 +13,7 @@ from .exceptions import LogosError, SecurityError
 from .ffi import FFIManager
 from .grammar import check_loop_control
 from .interfaces import ConsoleIO, IOHandler, _resolve_print
+from .lexicon import OPERATOR_SYMBOLS, closest, counsel_for_operation, counsel_for_type
 from .models import (
     AGAIN,
     DISMISS,
@@ -65,6 +66,16 @@ def _env_int(name: str, default: int, low: int, high: int) -> int:
             f"Canon Error: {name} must be between {low} and {high}, got {value}."
         )
     return value
+
+
+def _did_you_mean(name: str, candidates: Any) -> Optional[str]:
+    """Counsel for a misspelt member: the closest one, or else all there are."""
+    names = [str(c) for c in candidates if not str(c).startswith("_")]
+    near = closest(name, names)
+    if near:
+        return f"did you mean '{near}'?"
+    return f"it has: {', '.join(names)}" if 0 < len(names) <= 8 else None
+
 
 # Builtins registered by any interpreter (module interpreters have their own StdLib, so their
 # builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
@@ -242,6 +253,11 @@ class LogosInterpreter(Interpreter[Any, Any]):
         self._elided_declared_types.update(self.trusted_lsp_types)
 
     # --- Root Statements ---
+
+    def start(self, tree: Any) -> List[Any]:
+        # Lark's default walks children without `visit`, which loses the position of an
+        # error raised by a top-level statement itself (e.g. a `tradition` not found).
+        return [self.visit(statement) for statement in tree.children]
 
     def proclaim(self, tree: Any) -> None:
         self._emit("☩", self._format_value(self.visit(tree.children[0])))
@@ -687,7 +703,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 if len(current_args) != len(current_func.params):
                     raise LogosError(
                         f"Invocation Error: {current_func.name} expects "
-                        f"{len(current_func.params)} args."
+                        f"{len(current_func.params)} args, got {len(current_args)}.",
+                        hint=f"call it as: {current_func.name}({', '.join(current_func.params)})",
                     )
                 if tail_hops > tail_limit:
                     raise LogosError("Pride: Tail-call loop exceeded recursion policy.")
@@ -797,7 +814,10 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 raise LogosError(
                     f"Canon Error: '{name}' is a built-in type, not an icon; it cannot be written."
                 )
-            raise LogosError(f"Canon Error: Unknown icon type '{name}'.")
+            raise LogosError(
+                f"Canon Error: Unknown icon type '{name}'.",
+                hint=counsel_for_type(name, self._icons),
+            )
         assigns = self.visit(tree.children[1]) if len(tree.children) > 1 else []
         obj = {"__icon__": name}
         values = dict(assigns)
@@ -814,7 +834,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
         for provided_field in values:
             if provided_field not in schema:
                 raise LogosError(
-                    f"Canon Error: Undeclared field '{provided_field}' in write {name}."
+                    f"Canon Error: Undeclared field '{provided_field}' in write {name}.",
+                    hint=_did_you_mean(provided_field, schema),
                 )
         obj.update(values)
         return obj
@@ -848,7 +869,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
                 # A tradition's namespace is closed: adding a name (e.g. `measure`) would be
                 # synced into the module's globals and shadow its builtins for every user.
                 raise LogosError(
-                    f"Canon Error: Tradition has no export '{name}'; its namespace is closed."
+                    f"Canon Error: Tradition has no export '{name}'; its namespace is closed.",
+                    hint=_did_you_mean(name, container),
                 )
             self._enforce_icon_field_type(container, name, value)
             self._enforce_module_global_type(container, name, value)
@@ -919,7 +941,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
         field_type = schema.get(field_name)
         if field_type is None:
             raise LogosError(
-                f"Canon Error: Icon '{icon_name}' has no field '{field_name}' (closed record)."
+                f"Canon Error: Icon '{icon_name}' has no field '{field_name}' (closed record).",
+                hint=_did_you_mean(field_name, schema),
             )
         self._enforce_value_type(value, field_type, context=f"{icon_name}.{field_name}")
 
@@ -943,7 +966,10 @@ class LogosInterpreter(Interpreter[Any, Any]):
             and type_name not in self._icons
             and type_name not in self._foreign_icons
         ):
-            raise LogosError(f"Canon Error: Unknown type '{type_name}' for '{context}'.")
+            raise LogosError(
+                f"Canon Error: Unknown type '{type_name}' for '{context}'.",
+                hint=counsel_for_type(type_name, [*self._icons, *self._foreign_icons]),
+            )
 
         actual_type = TypeCanon.get_type_of_value(value)
         if not TypeCanon.are_compatible(type_name, actual_type):
@@ -982,7 +1008,8 @@ class LogosInterpreter(Interpreter[Any, Any]):
         if isinstance(obj, dict):
             if "__icon__" in obj and name not in obj:
                 raise LogosError(
-                    f"Canon Error: Icon '{obj['__icon__']}' has no attribute '{name}'."
+                    f"Canon Error: Icon '{obj['__icon__']}' has no attribute '{name}'.",
+                    hint=_did_you_mean(name, obj),
                 )
             return obj.get(name)
         # Host values (Text, Procession, numbers, builtins) have no Logos attributes; reading
@@ -1064,7 +1091,9 @@ class LogosInterpreter(Interpreter[Any, Any]):
         res_type = TypeCanon.resolve_binary_op(op, left_t, right_t)
         if res_type is None:
             raise LogosError(
-                f"Canon Error: Invalid operation '{op}' between types {left_t} and {right_t}."
+                f"Canon Error: Invalid operation '{OPERATOR_SYMBOLS.get(op, op)}' "
+                f"between types {left_t} and {right_t}.",
+                hint=counsel_for_operation(op, left_t, right_t),
             )
         try:
             return self._apply_binary_op(op, left_val, right_val)

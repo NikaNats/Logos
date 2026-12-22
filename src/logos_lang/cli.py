@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -78,7 +79,7 @@ def run_repl(interpreter: LogosInterpreter) -> None:  # pragma: no cover
         except LogosExit:
             break
         except Exception as e:
-            interpreter.io.emit("Anathema:", str(e))
+            interpreter.io.emit("☨", _with_counsel(str(e), e))
     interpreter.close()
 
 
@@ -263,10 +264,43 @@ def _display_path(path: str | None) -> str | None:
         return os.path.basename(path)
 
 
+_WORD = re.compile(r'"(?:[^"\\]|\\.)*"|\w+|[^\s\w]+')
+
+
+def _excerpt(source: str, line: int, column: int) -> str:
+    """The offending line with the word at ``column`` underlined."""
+    rows = source.split("\n")
+    if not 1 <= line <= len(rows):
+        return ""
+    row = rows[line - 1].rstrip("\r")
+    at = max(column - 1, 0)
+    word = _WORD.match(row, at)
+    # Tabs are kept in the margin so the carets stay under the word.
+    margin = "".join("\t" if ch == "\t" else " " for ch in row[:at])
+    gutter = " " * len(str(line))
+    carets = "^" * (len(word.group()) if word else 1)
+    return f"  {line} | {row}\n  {gutter} | {margin}{carets}"
+
+
+def _with_counsel(message: str, exc: BaseException) -> str:
+    hint = getattr(exc, "hint", None)
+    return f"{message}\n  Counsel: {hint}" if hint else message
+
+
 def _format_fatal(exc: BaseException) -> str:
-    if isinstance(exc, LogosError):
-        return exc.describe(_display_path(exc.source_file))
-    return str(exc)
+    """``file:line:col: message``, then the source line and any counsel."""
+    if not isinstance(exc, LogosError):
+        return str(exc)
+    message = exc.describe(_display_path(exc.source_file))
+    if exc.source_file and exc.line is not None:
+        try:
+            source = Path(exc.source_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            source = ""
+        excerpt = _excerpt(source, exc.line, exc.column or 1)
+        if excerpt:
+            message = f"{message}\n{excerpt}"
+    return _with_counsel(message, exc)
 
 
 def main() -> None:
@@ -341,7 +375,9 @@ def main() -> None:
         try:
             print(f"☨ FATAL ERROR ☨\n{message}")
         except UnicodeEncodeError:
-            print(f"FATAL ERROR\n{message}")
+            # A console that cannot show the cross may not show the source line either.
+            encoding = sys.stdout.encoding or "ascii"
+            print(f"FATAL ERROR\n{message}".encode(encoding, "replace").decode(encoding))
         sys.exit(1)
     finally:
         interpreter.close()

@@ -316,6 +316,15 @@ class BytecodeCompiler:
         loop.break_jumps.append(self._emit(OpCode.JUMP, -1))
 
     def _compile_expr(self, node: Tree[Any]) -> None:
+        """Lower an expression; its instructions carry its own position, not the statement's."""
+        statement_position = self._position
+        meta = getattr(node, "meta", None)
+        if meta is not None and not getattr(meta, "empty", True):
+            self._position = (meta.line, meta.column)
+        self._lower_expr(node)
+        self._position = statement_position
+
+    def _lower_expr(self, node: Tree[Any]) -> None:
         rule = node.data
 
         if rule == "number":

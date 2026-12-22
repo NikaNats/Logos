@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
@@ -5,6 +6,7 @@ from lark import Lark, Tree
 from lark.exceptions import UnexpectedCharacters, UnexpectedEOF, UnexpectedInput, UnexpectedToken
 
 from .exceptions import LogosError
+from .lexicon import FOREIGN_STATEMENTS, KEYWORDS, Lexeme, closest, lexemes
 
 LOGOS_GRAMMAR = r"""
     start: statement*
@@ -128,8 +130,21 @@ def create_parser(start: str = "start") -> Lark:
     return Lark(LOGOS_GRAMMAR, parser="lalr", start=start, propagate_positions=True)
 
 
+@dataclass(frozen=True)
+class SourceFix:
+    """An edit that mends a syntax error: replace ``length`` characters with ``text``."""
+
+    title: str
+    line: int
+    column: int
+    length: int
+    text: str
+
+
 class LogosSyntaxError(LogosError):
     """A program that the grammar rejects, reported at the offending line and column."""
+
+    fix: SourceFix | None = None
 
 
 # Terminals Lark names after their shape rather than their text.
@@ -169,8 +184,39 @@ def _label_order(label: str) -> tuple[int, str]:
     return (len(_PRIORITY_LABELS), label)
 
 
+# Sets of terminals that always arrive together, and what an author calls them. Listing
+# each member buried the one that mattered: "expected ';', '%', '(', '*' (and 12 more)".
+_STATEMENT_LABELS = {
+    f"'{word}'"
+    for word in (
+        "proclaim", "inscribe", "amend", "chant", "litany", "discern", "vigil", "icon", "offer",
+        "silence", "contemplate", "tradition", "apocrypha", "dismiss", "again",
+    )
+}
+_EXPRESSION_LABELS = {
+    "a name", "a number", "a string", "'('", "'['", "'-'", "'Verily'", "'Nay'", "'write'",
+    "'mystery'", "'diptych'", "'transfigure'", "'supplicate'", "'not'",
+}
+_OPERATOR_LABELS = {
+    "'+'", "'-'", "'*'", "'/'", "'%'", "'<'", "'>'", "'<='", "'>='", "'is'", "'and'", "'or'",
+}
+_POSTFIX_LABELS = {"'('", "'['", "'.'"}
+
+
+def _group_labels(labels: set[str]) -> set[str]:
+    if _STATEMENT_LABELS <= labels:
+        return (labels - _STATEMENT_LABELS - _EXPRESSION_LABELS) | {"a statement"}
+    # `not` cannot follow an operator, so it may be absent.
+    if _EXPRESSION_LABELS - {"'not'"} <= labels:
+        return (labels - _EXPRESSION_LABELS) | {"an expression"}
+    if len(_OPERATOR_LABELS & labels) > 5:
+        return (labels - _OPERATOR_LABELS - _POSTFIX_LABELS) | {"an operator"}
+    return labels
+
+
 def _describe_expected(parser: Lark, names: Any) -> str:
-    labels = sorted({_describe_terminal(parser, str(n)) for n in names or ()}, key=_label_order)
+    described = {_describe_terminal(parser, str(n)) for n in names or ()}
+    labels = sorted(_group_labels(described), key=_label_order)
     if not labels:
         return ""
     shown = labels[:_MAX_EXPECTED_SHOWN]
@@ -179,10 +225,122 @@ def _describe_expected(parser: Lark, names: Any) -> str:
     return f"; expected {', '.join(shown)}{tail}"
 
 
-def _syntax_error(parser: Lark, err: UnexpectedInput, source_file: str | None) -> LogosSyntaxError:
+# Operators of other languages, by the characters the Logos grammar trips over.
+_FOREIGN_OPERATORS = {
+    "==": "equality is written: a is b",
+    "!=": "inequality is written: a is not b",
+    "&&": "both conditions are joined with: a and b",
+    "||": "either condition is joined with: a or b",
+    "++": "to add one, write: amend x = x + 1;",
+    "--": "to take one away, write: amend x = x - 1;",
+    "+=": "to add in place, write: amend x = x + value;",
+    "-=": "to subtract in place, write: amend x = x - value;",
+    "*=": "to multiply in place, write: amend x = x * value;",
+    "/=": "to divide in place, write: amend x = x / value;",
+    "=>": "a mystery's type follows '->', and its body stands in { … } amen",
+}
+_STATEMENT_WORDS = tuple(word for word in KEYWORDS if KEYWORDS[word].usage.startswith(word))
+_STATEMENT_ENDS = {";", "{", "}", "amen", ":"}
+
+
+def _statement_start(before: list[Lexeme]) -> Lexeme | None:
+    """First token of the statement that the last of ``before`` belongs to."""
+    start: Lexeme | None = None
+    for token in reversed(before):
+        if token.kind != "string" and token.text in _STATEMENT_ENDS:
+            break
+        start = token
+    return start
+
+
+def _open_braces(before: list[Lexeme]) -> list[Lexeme]:
+    stack: list[Lexeme] = []
+    for token in before:
+        if token.kind == "op" and token.text == "{":
+            stack.append(token)
+        elif token.kind == "op" and token.text == "}" and stack:
+            stack.pop()
+    return stack
+
+
+def _closed_brace(before: list[Lexeme]) -> Lexeme | None:
+    """The ``{`` matching a final ``}``."""
+    if not before or before[-1].text != "}":
+        return None
+    still_open = _open_braces(before[:-1])
+    return still_open[-1] if still_open else None
+
+
+def _syntax_counsel(
+    source: str, line: int | None, column: int | None, expected: Any
+) -> tuple[str | None, SourceFix | None]:
+    """What the author most likely meant, judged from the tokens around the error.
+
+    ``line``/``column`` are None when the source ended too soon.
+    """
+    tokens = [t for t in lexemes(source) if t.kind != "comment"]
+    if line is None or column is None:
+        before, here = tokens, None
+    else:
+        before = [t for t in tokens if (t.line, t.column) < (line, column)]
+        here = next((t for t in tokens if (t.line, t.column) >= (line, column)), None)
+
+    if here is not None:
+        if here.text == '"':
+            return 'this Text is never closed; end it with " on the same line', None
+        if here.text == "'":
+            return 'Text is written in double quotes: "…"', None
+        rows = source.split("\n")
+        row = rows[here.line - 1] if here.line <= len(rows) else ""
+        at = here.column - 1
+        for pair in (row[at : at + 2], row[max(at - 1, 0) : at + 1]):
+            if pair in _FOREIGN_OPERATORS:
+                return _FOREIGN_OPERATORS[pair], None
+        if here.text == "!":
+            return "denial is written: not a", None
+
+    start = _statement_start(before)
+    if start is None and here is not None and here.kind == "name":
+        start = here
+    if start is not None and start.kind == "name" and start.text not in KEYWORDS:
+        if start.text in FOREIGN_STATEMENTS:
+            return f"in Logos, '{start.text}' is written: {FOREIGN_STATEMENTS[start.text]}", None
+        if here is not None and here.text == "=" and before and start == before[-1]:
+            return (
+                f"use 'inscribe {start.text} = …;' to declare it, "
+                f"or 'amend {start.text} = …;' to change it",
+                None,
+            )
+        meant = closest(start.text, _STATEMENT_WORDS)
+        # `proclam x`: two names in a row can only be a misspelt keyword.
+        if meant and here is not None and (here is start or here.kind != "op" or here.text == "{"):
+            fix = SourceFix(
+                f"Change to '{meant}'", start.line, start.column, len(start.text), meant
+            )
+            return f"did you mean '{meant}'?", fix
+
+    if "AMEN" in expected:
+        opener = _closed_brace(before)
+        if opener is not None:
+            closing = before[-1]
+            fix = SourceFix("Add 'amen'", closing.line, closing.column + 1, 0, " amen")
+            return f"seal the block opened on line {opener.line} with 'amen'", fix
+    if here is None:
+        still_open = _open_braces(before)
+        if still_open:
+            return f"the '{{' on line {still_open[-1].line} is never closed", None
+    return None, None
+
+
+def _syntax_error(
+    parser: Lark, err: UnexpectedInput, source_file: str | None, source: str
+) -> LogosSyntaxError:
     line = getattr(err, "line", None)
     column = getattr(err, "column", None)
+    expected: Any = getattr(err, "allowed", None) or ()
+    fix: SourceFix | None = None
     if isinstance(err, UnexpectedEOF):
+        expected = err.expected
         message = "Syntax Heresy: unexpected end of file" + _describe_expected(
             parser, err.expected
         )
@@ -207,6 +365,9 @@ def _syntax_error(parser: Lark, err: UnexpectedInput, source_file: str | None) -
                 f"Syntax Heresy: missing ';' at the end of line {prev_line} "
                 f"(found {found} on line {token.line})"
             )
+            end_column = getattr(previous, "end_column", None)
+            if isinstance(end_column, int):
+                fix = SourceFix("Add ';'", prev_line, end_column, 0, ";")
     elif isinstance(err, UnexpectedCharacters):
         message = f"Syntax Heresy: unexpected character '{err.char}'" + _describe_expected(
             parser, err.allowed
@@ -215,9 +376,21 @@ def _syntax_error(parser: Lark, err: UnexpectedInput, source_file: str | None) -
         message = f"Syntax Heresy: {err}"
     if isinstance(line, int) and line < 0:
         line = column = None
-    return LogosSyntaxError(
-        message, category="SyntaxError", line=line, column=column, source_file=source_file
+    at_end = isinstance(err, UnexpectedToken) and err.token.type == "$END"
+    hint, mend = _syntax_counsel(
+        source, None if at_end else line, None if at_end else column, expected
     )
+    error = LogosSyntaxError(
+        message,
+        category="SyntaxError",
+        line=line,
+        column=column,
+        source_file=source_file,
+        hint=hint,
+    )
+    # A misspelt or foreign word explains more than the ';' that is missing after it.
+    error.fix = mend or (fix if hint is None else None)
+    return error
 
 
 _LOOP_RULES = {"chant", "litany"}
@@ -271,6 +444,6 @@ def parse_source(source: str, start: str = "start", source_file: str | None = No
     try:
         tree = parser.parse(source)
     except UnexpectedInput as err:
-        raise _syntax_error(parser, err, source_file) from None
+        raise _syntax_error(parser, err, source_file, source) from None
     check_loop_control(tree, source_file)
     return tree
