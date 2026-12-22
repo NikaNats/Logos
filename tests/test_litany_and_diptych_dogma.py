@@ -265,7 +265,7 @@ class ProcessionConcatDogmaTests(_Dogma):
             "proclaim b; proclaim a;\n",
             ["☩ [1, 2, 3]", "☩ [1]"],
         )
-        self.expect_error("proclaim [1] + 2;", "Invalid operation 'add' between types Procession and HolyInt")
+        self.expect_error("proclaim [1] + 2;", "Invalid operation '+' between types Procession and HolyInt")
 
 
 class CollectionBooksDogmaTests(_Dogma):

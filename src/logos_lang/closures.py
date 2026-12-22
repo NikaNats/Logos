@@ -520,6 +520,18 @@ class ClosureCompiler:
         value = unescape_string(str(node.children[0])[1:-1])
         return lambda: value
 
+    def _c_intonation(self, node: Any) -> Thunk:
+        parts = [
+            self._intoned(part) if part.data == "intoned" else self._compile(part)
+            for part in node.children
+        ]
+        return self._located(node, lambda: "".join([part() for part in parts]))
+
+    def _intoned(self, node: Any) -> Thunk:
+        value, spec = self._compile(node.children[0]), str(node.children[1])
+        intone = self._interp._intone_value
+        return lambda: intone(value(), spec)
+
     def _c_verily(self, _node: Any) -> Thunk:
         return lambda: True
 

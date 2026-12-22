@@ -7,6 +7,7 @@ from lark import Tree
 
 from .exceptions import LogosError, SecurityError
 from .grammar import parse_source
+from .lexicon import canon_books, closest
 from .models import ModuleFunction, SecurityContext, UserFunction
 from .stdlib import ScrollQuota, StdLib
 
@@ -30,6 +31,19 @@ def _resolve_import_path(base_dir: str, rel_path: str) -> str:
             raise LogosError(f"Schism: Invalid canon name '{rel_path}'; expected e.g. 'std:genesis'.")
         return os.path.join(BUNDLED_LIB_DIR, f"{name}.lg")
     return os.path.abspath(os.path.join(base_dir, rel_path))
+
+
+def _counsel_for_path(rel_path: str) -> Optional[str]:
+    """Counsel for an import that names no file."""
+    books = canon_books()
+    if rel_path.startswith(STD_PREFIX):
+        near = closest(rel_path[len(STD_PREFIX) :], books)
+        if near:
+            return f"did you mean '{STD_PREFIX}{near}'?"
+        return "the canon has: " + ", ".join(STD_PREFIX + book for book in books)
+    if rel_path in books or rel_path.removesuffix(".lg") in books:
+        return f"for the canon book, write '{STD_PREFIX}{rel_path.removesuffix('.lg')}'"
+    return "paths are relative to the file that imports them, and include '.lg'"
 
 
 def _import_roots(
@@ -175,7 +189,9 @@ class ModuleManager:
             sys.stderr.write(f"☩ Cycle detected importing {rel_path}. Returning partial spirit.\n")
             return self._loading[resolved_path]
         if not os.path.exists(resolved_path):
-            raise LogosError(f"Schism: Tradition not found: {rel_path}")
+            raise LogosError(
+                f"Schism: Tradition not found: {rel_path}", hint=_counsel_for_path(rel_path)
+            )
         if not os.path.isfile(resolved_path):
             raise LogosError(f"Schism: Tradition '{rel_path}' is not a file.")
 

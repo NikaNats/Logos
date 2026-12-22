@@ -1,3 +1,5 @@
+"""The language server as the VS Code extension starts it, over real JSON-RPC."""
+
 from __future__ import annotations
 
 import json
@@ -12,13 +14,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-LSP_PATH = ROOT / "packages" / "logos-vscode" / "server" / "lsp_server.py"
+LSP_PATH = ROOT / "packages" / "logos-vscode" / "server" / "launch.py"
 
 
 class _LspProcessClient:
     def __init__(self) -> None:
         self._proc = subprocess.Popen(
-            [sys.executable, str(LSP_PATH)],
+            [sys.executable, str(LSP_PATH), "lsp"],
             cwd=str(ROOT),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -114,78 +116,179 @@ class _LspProcessClient:
             pass
 
         try:
-            self._proc.terminate()
-            self._proc.wait(timeout=3)
-        except Exception:
+            self._proc.wait(timeout=5)  # it ends by itself once told to exit
+        except subprocess.TimeoutExpired:
             self._proc.kill()
+            self._proc.wait()
+        for stream in (self._proc.stdin, self._proc.stdout, self._proc.stderr):
+            if stream is not None:
+                stream.close()
 
 
 class LspJsonRpcIntegrationTests(unittest.TestCase):
-    def test_publish_diagnostics_over_jsonrpc_open_and_change(self) -> None:
-        client = _LspProcessClient()
-        try:
-            with tempfile.TemporaryDirectory() as td:
-                uri = (Path(td) / "case.lg").as_uri()
-                broken = 'mystery main() { inscribe x: HolyInt = "no"; } amen'
-                fixed = "mystery main() { inscribe x: HolyInt = 7; } amen"
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.uri = (self.folder / "case.lg").as_uri()
+        self.client = _LspProcessClient()
+        self.addCleanup(self.client.close)
+        self._id = 0
+        result = self.request(
+            "initialize", {"processId": None, "rootUri": None, "capabilities": {}}
+        )
+        self.capabilities = result["capabilities"]
+        self.notify("initialized", {})
 
-                client.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "initialize",
-                        "params": {
-                            "processId": None,
-                            "rootUri": ROOT.as_uri(),
-                            "capabilities": {},
-                        },
-                    }
-                )
-                client.wait_for(lambda m: m.get("id") == 1 and "result" in m)
+    def notify(self, method: str, params: dict[str, Any]) -> None:
+        self.client.send({"jsonrpc": "2.0", "method": method, "params": params})
 
-                client.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+    def request(self, method: str, params: dict[str, Any]) -> Any:
+        self._id += 1
+        wanted = self._id
+        self.client.send({"jsonrpc": "2.0", "id": wanted, "method": method, "params": params})
+        answer = self.client.wait_for(lambda m: m.get("id") == wanted)
+        self.assertNotIn("error", answer)
+        return answer["result"]
 
-                client.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "method": "textDocument/didOpen",
-                        "params": {
-                            "textDocument": {
-                                "uri": uri,
-                                "languageId": "logos",
-                                "version": 1,
-                                "text": broken,
-                            }
-                        },
-                    }
-                )
+    def open(self, text: str) -> list[dict[str, Any]]:
+        document = {"uri": self.uri, "languageId": "logos", "version": 1, "text": text}
+        self.notify("textDocument/didOpen", {"textDocument": document})
+        return self.problems()
 
-                first = client.wait_for(
-                    lambda m: m.get("method") == "textDocument/publishDiagnostics"
-                    and m.get("params", {}).get("uri") == uri
-                )
-                diagnostics = first.get("params", {}).get("diagnostics", [])
-                self.assertTrue(any("Type mismatch" in d.get("message", "") for d in diagnostics))
+    def change(self, text: str, version: int) -> None:
+        self.notify(
+            "textDocument/didChange",
+            {
+                "textDocument": {"uri": self.uri, "version": version},
+                "contentChanges": [{"text": text}],
+            },
+        )
 
-                client.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "method": "textDocument/didChange",
-                        "params": {
-                            "textDocument": {"uri": uri, "version": 2},
-                            "contentChanges": [{"text": fixed}],
-                        },
-                    }
-                )
+    def problems(self) -> list[dict[str, Any]]:
+        message = self.client.wait_for(
+            lambda m: m.get("method") == "textDocument/publishDiagnostics"
+            and m["params"]["uri"] == self.uri
+        )
+        return list(message["params"]["diagnostics"])
 
-                second = client.wait_for(
-                    lambda m: m.get("method") == "textDocument/publishDiagnostics"
-                    and m.get("params", {}).get("uri") == uri
-                    and isinstance(m.get("params", {}).get("diagnostics"), list)
-                )
-                self.assertEqual(second.get("params", {}).get("diagnostics"), [])
-        finally:
-            client.close()
+    def at(self, line: int, character: int) -> dict[str, Any]:
+        return {
+            "textDocument": {"uri": self.uri},
+            "position": {"line": line, "character": character},
+        }
+
+    def test_problems_follow_edits_and_leave_with_the_document(self) -> None:
+        (problem,) = self.open('mystery main() { inscribe x: HolyInt = "no"; } amen')
+        self.assertIn("Type mismatch", problem["message"])
+        self.assertIn("Counsel: ", problem["message"])
+        # Only the last of several quick edits is examined.
+        self.change("mystery main() { inscribe x: HolyInt = ", 2)
+        self.change("mystery main() { inscribe x: HolyInt = 7; } amen", 3)
+        self.assertEqual(self.problems(), [])
+        self.change("proclaim x;", 4)
+        self.assertEqual(len(self.problems()), 1)
+        self.notify("textDocument/didClose", {"textDocument": {"uri": self.uri}})
+        self.assertEqual(self.problems(), [])
+
+    def test_positions_are_utf16(self) -> None:
+        (problem,) = self.open('proclaim "\U0001f54a" + oops;')  # a dove: two UTF-16 units
+        self.assertEqual(problem["range"]["start"], {"line": 0, "character": 16})
+        found = self.request("textDocument/hover", self.at(0, 9))
+        self.assertIsNone(found)
+
+    def test_quick_fix(self) -> None:
+        (problem,) = self.open("inscribe prayers = 1;\nproclaim prayrs;")
+        (action,) = self.request(
+            "textDocument/codeAction",
+            {
+                "textDocument": {"uri": self.uri},
+                "range": problem["range"],
+                "context": {"diagnostics": [problem]},
+            },
+        )
+        (edit,) = action["edit"]["changes"][self.uri]
+        self.assertEqual((edit["newText"], edit["range"]), ("prayers", problem["range"]))
+
+    def test_navigation(self) -> None:
+        (self.folder / "choir.lg").write_text(
+            "mystery sing(line, times) { proclaim line; } amen\n", encoding="utf-8"
+        )
+        self.open(
+            'tradition "choir.lg" as Choir;\n'
+            "inscribe n = 1;\n"
+            "Choir.sing(n, n);\n"
+            "icon Monk { name: Text; } amen\n"
+        )
+        place = self.request("textDocument/definition", self.at(2, 7))
+        self.assertTrue(place["uri"].endswith("/choir.lg"), place)
+        self.assertEqual(place["range"]["start"], {"line": 0, "character": 8})
+
+        uses = self.request(
+            "textDocument/references",
+            {**self.at(1, 9), "context": {"includeDeclaration": True}},
+        )
+        self.assertEqual([u["range"]["start"]["line"] for u in uses], [1, 2, 2])
+
+        outline = self.request(
+            "textDocument/documentSymbol", {"textDocument": {"uri": self.uri}}
+        )
+        self.assertEqual([s["name"] for s in outline], ["Choir", "n", "Monk"])
+        self.assertEqual(outline[2]["children"][0]["name"], "name")
+
+        help_ = self.request("textDocument/signatureHelp", self.at(2, 14))
+        self.assertEqual(help_["signatures"][0]["label"], "sing(line, times)")
+        self.assertEqual(help_["activeParameter"], 1)
+
+    def test_completion_survives_a_half_written_line(self) -> None:
+        self.open('tradition "std:numeri" as N;\nmystery f(prayers) {\n\n} amen\n')
+        self.change('tradition "std:numeri" as N;\nmystery f(prayers) {\n  N.\n} amen\n', 2)
+        self.assertEqual(len(self.problems()), 1)
+        members = self.request("textDocument/completion", self.at(2, 4))
+        self.assertIn("max", [item["label"] for item in members])
+        names = self.request("textDocument/completion", self.at(2, 2))
+        self.assertIn("prayers", [item["label"] for item in names])
+
+    def test_completing_a_book_replaces_the_whole_path(self) -> None:
+        self.open('tradition "std:ps";')
+        items = self.request("textDocument/completion", self.at(0, 17))
+        psalms = next(item for item in items if item["label"] == "std:psalms")
+        self.assertEqual(psalms["textEdit"]["range"]["start"]["character"], 11)
+
+    def test_colours_and_type_hints(self) -> None:
+        self.open("inscribe a = 1;")
+        data = self.request(
+            "textDocument/semanticTokens/full", {"textDocument": {"uri": self.uri}}
+        )["data"]
+        kinds = self.capabilities["semanticTokensProvider"]["legend"]["tokenTypes"]
+        tokens = [data[i : i + 5] for i in range(0, len(data), 5)]
+        self.assertEqual(
+            [(delta, length, kinds[kind]) for _, delta, length, kind, _ in tokens],
+            [(0, 8, "keyword"), (9, 1, "variable"), (4, 1, "number")],
+        )
+        whole = {"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}}
+        (hint,) = self.request(
+            "textDocument/inlayHint", {"textDocument": {"uri": self.uri}, "range": whole}
+        )
+        self.assertEqual((hint["label"], hint["position"]["character"]), (": HolyInt", 10))
+
+
+class LauncherTests(unittest.TestCase):
+    def _launch(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", str(LSP_PATH), *args],
+            capture_output=True, text=True, encoding="utf-8", timeout=60,
+        )
+
+    def test_run_executes_a_program(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "prog.lg"
+            script.write_text("proclaim argv;", encoding="utf-8")
+            done = self._launch("run", str(script), "a")
+        self.assertEqual(done.stdout.strip(), '☩ ["a"]', done.stderr)
+
+    def test_other_commands_are_refused(self) -> None:
+        self.assertIn("usage:", self._launch("sing").stderr)
 
 
 if __name__ == "__main__":

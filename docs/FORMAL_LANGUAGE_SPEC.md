@@ -565,6 +565,12 @@ Non-guarantees:
   line and column of the offending token, what was found, and the tokens that could have
   appeared there (the reference implementation prefixes these messages `Syntax Heresy:`).
 
+## 7.7 Counsel
+
+- An implementation MAY accompany an error with advice for the program's author (the
+  reference implementation prints `Counsel: …`). It is not part of the error's text: the
+  variable bound by `confess` holds the message alone.
+
 ## 8. Implementation Notes (Informative)
 
 This specification is intentionally parser/runtime agnostic.

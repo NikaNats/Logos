@@ -108,6 +108,7 @@ node_modules/
 # VS Code extension build/test artifacts
 out/
 *.vsix
+packages/logos-vscode/server/libs/
 .vscode-test/
 
 # Package manager logs/stores

@@ -242,7 +242,7 @@ class SyntaxErrorDogmaTests(unittest.TestCase):
         err = self._error("proclaim (1 + ;\n")
         self.assertEqual((err.line, err.column), (1, 15))
         self.assertIn("unexpected ';'", err.message)
-        self.assertIn("'Verily'", err.message)
+        self.assertIn("expected an expression", err.message)
         self.assertNotIn("Token(", err.message)
 
     def test_unclosed_block_reports_end_of_file(self) -> None:

@@ -301,6 +301,8 @@ class FuzzTests(unittest.TestCase):
         self.assertEqual(_observe(source, "vm-hybrid", elision=False), reference, source)
         self.assertEqual(_observe(source, "compiled", elision=True), reference, source)
 
+    # Each example builds a parser, which alone can take longer than the default deadline.
+    @settings(deadline=None)
     @hypothesis.given(strategies.text())
     def test_fuzz_interpreter_stability(self, trash_text: str) -> None:
         try:

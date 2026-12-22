@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Logos is an esoteric, liturgy-themed programming language (`.lg` files) implemented in Python 3.12+ on top of Lark, plus a VS Code extension with a TypeScript language server.
+Logos is an esoteric, liturgy-themed programming language (`.lg` files) implemented in Python 3.12+ on top of Lark, plus a Python language server and a VS Code extension that starts it.
 
 ## Commands
 
@@ -14,8 +14,8 @@ uv run pytest -q                           # full suite
 uv run pytest tests/canon_runner.py::CanonTests::test_variable_shadowing   # single test
 uv run pytest tests/test_security.py -k symlink                            # filter by name
 uv run ruff check .                        # lint (rules E4,E7,E9,F,I; line length 100)
-uv run mypy                                # strict mypy: src/logos_lang/ + legacy lsp_server.py
-uv run coverage run -m pytest && uv run coverage report   # [tool.coverage] enforces fail_under = 90
+uv run mypy                                # strict mypy: src/logos_lang/ + the extension's launch.py
+uv run coverage run -m pytest && uv run coverage combine && uv run coverage report   # [tool.coverage] enforces fail_under = 90
 uv run mutmut run && uv run mutmut results # mutation testing over src/logos_lang/
 
 uv run logos examples/smoke_test.lg      # smoke test — required gate when runtime or the canon changes
@@ -24,7 +24,7 @@ uv run logos prog.lg --execution-engine vm-strict   # fail instead of falling ba
 uv run logos prog.lg --emit-bytecode out.json       # dump lowered bytecode
 ```
 
-VS Code extension (`packages/logos-vscode`): `npm ci`, `npm run compile` (tsc → `dist/`), `npm run test:unit` (plain-Node mocha over `src/analysis.ts`, no VS Code needed), `npm run test:extension-host`. F5 in VS Code launches the extension dev host.
+VS Code extension (`packages/logos-vscode`): `npm ci`, `npm run compile` (tsc → `dist/`), `npm run test:unit` (plain-Node mocha, no VS Code needed), `npm run bundle:server` (copies Logos and its locked dependencies into `server/libs`), `npm run package` (compile + bundle + `.vsix`), `npm run test:extension-host`. F5 in VS Code launches the extension dev host.
 
 Tests are `unittest.TestCase` classes collected by pytest. Opt-in env flags: `LOGOS_ENABLE_DESTRUCTIVE_FFI_TESTS=1` (segfault isolation probe). Pass env overrides to fixtures via `_execute_fixture(env=...)` (it uses `mock.patch.dict`); never write `os.environ` directly in tests.
 
@@ -44,7 +44,7 @@ Tests are `unittest.TestCase` classes collected by pytest. Opt-in env flags: `LO
 
 With a VM engine, `_execute_start_tree` first tries to lower the whole program with `BytecodeCompiler` (`src/logos_lang/bytecode.py`) and run it on the stack-based `BytecodeVM`. Any construct the compiler hasn't lowered raises `BytecodeUnsupported`; in `vm-hybrid` that silently falls back to the AST visitor, in `vm`/`vm-strict` it becomes a `LogosError`. The VM owns only control flow and the operand stack: operators (`_eval_binary_op`), equality (`TypeCanon.values_equal`), casts, calls (`_call_by_name`, which also handles module functions), output formatting and block scopes (`_push_block_scope`/`_pop_block_scope`) are interpreter methods it delegates to — put new semantics there, not in an opcode handler. Only a subset is lowered (`proclaim`, `inscribe`, direct-variable `amend`, blocks, `discern`, `chant`, `litany`, `dismiss`/`again`, and expressions including `and`/`or`/`not`, index reads `x[i]`, `intone` texts and `diptych` literals, but not attribute access, member calls, function definitions or `vigil`), so under `vm-hybrid` most real programs run on the visitor; lowering a new construct means adding compiler + opcode support. Test under every engine (`"compiled"`, `"visitor"` and `"vm-strict"`, or `"vm-hybrid"` when the program uses unlowered constructs) — the dogma suites loop over `ENGINES`.
 
-**Error boundary.** Everything surfaced to Logos code must be a `LogosError` (or its subclass `SecurityError`) from `src/logos_lang/exceptions.py`. Top-level `visit` wraps any leaked host exception into `LogosError("Anathema: Unhandled host exception…")`; the fuzz suite (`tests/fuzz/test_fuzz_parser.py`, Hypothesis) asserts no native exception escapes. `vigil`/`confess` (visitor only; the bytecode compiler does not lower it) catches any `Exception` except `SecurityError`, which is terminal, and binds `str(e)` to the confess variable. `depart`/`__sys_exit` raise `LogosExit` (a `BaseException`), which halts the interpreter without killing the host and is never caught by `vigil`; the CLI maps it to the exit code. `LogosError` carries `line`/`column`/`source_file`, filled by `visit` (innermost node wins) and by the VM from per-instruction positions; the CLI prints `file:line:col: message`. `ReturnValue`/`TailCall` (`models.py`) are plain dataclasses that are *returned* up through `block`/visit, not raised, so `offer` inside a vigil is unaffected by the `except`.
+**Error boundary.** Everything surfaced to Logos code must be a `LogosError` (or its subclass `SecurityError`) from `src/logos_lang/exceptions.py`. Top-level `visit` wraps any leaked host exception into `LogosError("Anathema: Unhandled host exception…")`; the fuzz suite (`tests/fuzz/test_fuzz_parser.py`, Hypothesis) asserts no native exception escapes. `vigil`/`confess` (visitor only; the bytecode compiler does not lower it) catches any `Exception` except `SecurityError`, which is terminal, and binds `str(e)` to the confess variable. `depart`/`__sys_exit` raise `LogosExit` (a `BaseException`), which halts the interpreter without killing the host and is never caught by `vigil`; the CLI maps it to the exit code. `LogosError` carries `line`/`column`/`source_file`, filled by `visit` (innermost node wins) and by the VM from per-instruction positions; the CLI prints `file:line:col: message`, the source line with the word underlined, and `Counsel: …`. The counsel is `LogosError.hint`: how to mend the error, for the author only — never put it in `message`, which is what `confess` binds. The glossary behind it (`src/logos_lang/lexicon.py`: every keyword, words of other languages, canon books) is shared with the language server; a new keyword needs an entry there. `ReturnValue`/`TailCall` (`models.py`) are plain dataclasses that are *returned* up through `block`/visit, not raised, so `offer` inside a vigil is unaffected by the `except`.
 
 **Functions, TCO, recursion.** `_invoke_user_function` trampolines `TailCall` objects (bounded by `LOGOS_MAX_TCO`); non-tail recursion is capped by `LOGOS_MAX_RECURSION` (default 1000) and reports "Pride".
 
@@ -58,7 +58,7 @@ With a VM engine, `_execute_start_tree` first tries to lower the whole program w
 
 **Security posture.** `SecurityContext` (`models.py`) is strict by default: FFI (`apocrypha`, `ffi.py`, ctypes backend) is denied unless `--unsafe-ffi`/`--allow-lib`; pointer-like types need `--allow-unsafe-pointers`; inferred signatures need `--allow-inferred-ffi-signatures`; `--require-os-sandbox-for-ffi` gates on an env-var attestation. File I/O in `stdlib.py` is realpath-contained to `base_path`, refuses writes to executable/source suffixes, caps open scrolls at 64, and is released by `LogosInterpreter.close()` (context manager; the CLI calls it). Underscore attribute reads and writes are blocked, and only Logos aggregates (dicts) are mutable via `amend obj.attr`. Icons are closed records on both construction and mutation.
 
-**Language servers — two implementations.** `packages/logos-vscode/src/server.ts` is the primary TypeScript LSP — connection wiring only; the line/regex-based analysis (diagnostics, semantic tokens, inlay hints, `//` and `#` comments) is in `src/analysis.ts`; `packages/logos-vscode/server/lsp_server.py` is the legacy pygls server, which imports `logos_lang` and is what `tests/test_lsp.py` / `tests/test_lsp_jsonrpc.py` exercise. Grammar/keyword changes also need `syntaxes/logos.tmLanguage.json` and both servers updated.
+**Language server.** One, in `src/logos_lang/lsp/` (`python -m logos_lang.lsp`, needs the `lsp` extra): `analysis.py` is protocol-free (scopes, types, problems, tokens, hover, completion) and built on the runtime's own parser, `TypeCanon`, builtins and glossary, so it follows the grammar without a second copy; `server.py` is pygls wiring and UTF-16 conversion. It reports only what is sure to fail at runtime (`SoundnessTests` checks this against the interpreter; a problem inside a `vigil` is a warning). A new grammar rule needs a `_do_<rule>` (statement) or `_of_<rule>` (expression) method if it declares names or has a type; keywords also go in `syntaxes/logos.tmLanguage.json`. The extension (`packages/logos-vscode/src/extension.ts`) only finds Python (`src/python.ts`) and starts `server/launch.py lsp|run`, which prefers this checkout's `src/`, then the bundled `server/libs`, then the installed package.
 
 **Reference docs** (in `docs/`). `FORMAL_LANGUAGE_SPEC.md` (grammar, typing, execution model), `CANON_API_REFERENCE.md` (stdlib), `PILGRIMS_PATH.md` (idioms), `TESTING_ARCHITECTURE.md` (which suite covers which domain). Keep the spec in sync with grammar/semantic changes.
 

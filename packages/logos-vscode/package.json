@@ -2,7 +2,7 @@
     "name": "logos-lang",
     "displayName": "Logos (Orthodox)",
     "description": "Liturgical programming language support for Logos (.lg)",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "publisher": "Theophilus",
     "engines": {
         "vscode": "^1.75.0"
@@ -13,14 +13,13 @@
     "main": "./dist/extension.js",
     "scripts": {
         "compile": "tsc -p .",
-        "package": "npm run compile && vsce package",
+        "bundle:server": "node scripts/bundle-server.mjs",
+        "package": "npm run compile && npm run bundle:server && npx --yes @vscode/vsce@3 package --allow-missing-repository",
         "test:unit": "npm run compile && mocha --ui tdd \"dist/test/unit/**/*.test.js\"",
         "test:extension-host": "npm run compile && node ./dist/test/runTest.js"
     },
     "dependencies": {
-        "vscode-languageserver": "^9.0.1",
-        "vscode-languageclient": "^9.0.1",
-        "vscode-languageserver-textdocument": "^1.0.12"
+        "vscode-languageclient": "^9.0.1"
     },
     "devDependencies": {
         "@types/node": "^18.19.0",
@@ -32,16 +31,118 @@
         "typescript": "^5.3.3"
     },
     "contributes": {
-        "languages": [{
-            "id": "logos",
-            "aliases": ["Logos", "logos"],
-            "extensions": [".lg"],
-            "configuration": "./language-configuration.json"
-        }],
-        "grammars": [{
-            "language": "logos",
-            "scopeName": "source.logos",
-            "path": "./syntaxes/logos.tmLanguage.json"
-        }]
+        "languages": [
+            {
+                "id": "logos",
+                "aliases": [
+                    "Logos",
+                    "logos"
+                ],
+                "extensions": [
+                    ".lg"
+                ],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "logos",
+                "scopeName": "source.logos",
+                "path": "./syntaxes/logos.tmLanguage.json"
+            }
+        ],
+        "snippets": [
+            {
+                "language": "logos",
+                "path": "./snippets/logos.json"
+            }
+        ],
+        "commands": [
+            {
+                "command": "logos.run",
+                "title": "Run File",
+                "category": "Logos",
+                "icon": "$(play)"
+            },
+            {
+                "command": "logos.repl",
+                "title": "Open Confessional (REPL)",
+                "category": "Logos"
+            },
+            {
+                "command": "logos.restartServer",
+                "title": "Restart Language Server",
+                "category": "Logos"
+            }
+        ],
+        "menus": {
+            "editor/title/run": [
+                {
+                    "command": "logos.run",
+                    "when": "resourceLangId == logos",
+                    "group": "navigation"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "logos.run",
+                    "when": "editorLangId == logos"
+                }
+            ]
+        },
+        "taskDefinitions": [
+            {
+                "type": "logos",
+                "required": [
+                    "name"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "What is being run."
+                    }
+                }
+            }
+        ],
+        "configuration": {
+            "title": "Logos",
+            "properties": {
+                "logos.pythonPath": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine-overridable",
+                    "markdownDescription": "Python 3.12 or newer, used to check and run programs. When empty, the workspace's `.venv` is tried, then the installed Python."
+                },
+                "logos.runArguments": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "scope": "machine-overridable",
+                    "markdownDescription": "Flags given to `logos` by **Run File**, such as `--allow-env HOME` written as two items."
+                },
+                "logos.trace.server": {
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "messages",
+                        "verbose"
+                    ],
+                    "default": "off",
+                    "description": "Log the messages exchanged with the language server."
+                }
+            }
+        }
+    },
+    "capabilities": {
+        "untrustedWorkspaces": {
+            "supported": "limited",
+            "description": "In Restricted Mode the workspace's own .venv and Logos settings are ignored.",
+            "restrictedConfigurations": [
+                "logos.pythonPath",
+                "logos.runArguments"
+            ]
+        }
     }
 }
