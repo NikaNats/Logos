@@ -15,7 +15,7 @@ import logos_lang
 from logos_lang.ffi import FFIManager
 
 PARSER = logos_lang.create_parser()
-ENGINES = ("visitor", "vm-hybrid")
+ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def run(

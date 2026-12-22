@@ -233,10 +233,21 @@ class CanonTests(unittest.TestCase):
         _assert_value_line(self, r.stdout, "20")
 
     def test_genesis_module_now_and_env(self) -> None:
-        r = _execute_fixture("stdlib_genesis_smoke_bits.lg", env={"LOGOS_TEST_ENV": "beacon"})
+        security = logos_lang.SecurityContext.strict()
+        security.allowed_env = {"LOGOS_TEST_ENV"}
+        r = _execute_fixture(
+            "stdlib_genesis_smoke_bits.lg", env={"LOGOS_TEST_ENV": "beacon"}, security=security
+        )
         self.assertIsNone(r.error)
         _assert_value_line(self, r.stdout, "Verily")
         _assert_value_line(self, r.stdout, "beacon")
+
+    def test_genesis_env_is_default_deny(self) -> None:
+        # Not granted via --allow-env: reads exactly like an unset variable.
+        r = _execute_fixture("stdlib_genesis_smoke_bits.lg", env={"LOGOS_TEST_ENV": "beacon"})
+        self.assertIsNone(r.error)
+        _assert_value_line(self, r.stdout, "fallback")
+        self.assertNotIn("beacon", r.stdout)
 
     def test_psalms_module_helpers(self) -> None:
         r = _execute_fixture("stdlib_psalms_basics.lg")

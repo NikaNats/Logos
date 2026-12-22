@@ -1,9 +1,17 @@
 # Run with: uv run logos examples/ffi_test.lg --unsafe-ffi --allow-inferred-ffi-signatures
-# Calling the apocrypha nations (ctypes FFI)
-# Windows: "msvcrt". Linux/macOS: likely "m".
+# Calling the apocrypha nations (ctypes FFI) with *inferred* signatures.
+# Portable: binds libm ("m") and falls back to the Windows C runtime ("msvcrt").
+# Inference passes HolyInt as a C long long and HolyFloat as a double, so pass
+# floats to double functions (sqrt(16.0), not sqrt(16)) or, better, declare the
+# signature as in ffi_typed_test.lg.
 
-apocrypha "msvcrt" mystery cos();
-apocrypha "msvcrt" mystery sqrt();
+vigil {
+    apocrypha "m" mystery cos();
+    apocrypha "m" mystery sqrt();
+} confess unavailable {
+    apocrypha "msvcrt" mystery cos();
+    apocrypha "msvcrt" mystery sqrt();
+} amen
 
 mystery main() {
     proclaim "--- Testing the Great Commission ---";
@@ -14,7 +22,7 @@ mystery main() {
     proclaim "Cos(PI) should be near -1:";
     proclaim result;
 
-    inscribe root = sqrt(16);
+    inscribe root = sqrt(16.0);
     proclaim "Sqrt(16):";
     proclaim root;
 } amen

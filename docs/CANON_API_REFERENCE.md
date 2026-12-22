@@ -13,6 +13,7 @@ It is intended as an implementation-level contract for users, tooling, and alter
 - Book of Psalms: `std:psalms` (text and sequence helpers)
 - Book of Processions: `std:processions` (list helpers, map/filter/fold)
 - Book of Diptychs: `std:diptychs` (map helpers)
+- Book of the Scriptorium: `std:scriptorium` (whole files by name)
 - Legacy Canon bundle: `std:canon` (typed helper set)
 
 Import behavior:
@@ -109,6 +110,8 @@ Contract:
 
 - Reads environment key via `__sys_env(key)`.
 - If resulting text length is zero, returns `default`; otherwise returns environment value.
+- Environment access is default-deny: a key not granted with `--allow-env KEY`
+  (`SecurityContext.allowed_env`) reads as unset, so `default` is returned.
 
 Complexity:
 
@@ -132,13 +135,14 @@ Contract:
   - `0` => read (`r`)
   - `1` => write (`w`)
   - `2` => append (`a`)
-  - any other value => `LogosError` ("Invalid scroll mode")
+  - any other value, including `Verily`/`Nay` and `1.9`, => `LogosError` ("Invalid scroll mode")
 
 Failure behavior:
 
 - On path traversal violation, or when writing/appending to an executable or source file
   (`.lg`, `.py`, `.dll`, `.so`, `.exe`, `.ps1`, `.sh`, ...), raises a `SecurityError`.
-- More than 64 simultaneously open scrolls raises a `LogosError`.
+- More than 64 simultaneously open scrolls raises a `LogosError`. The limit is per program:
+  scrolls opened by imported traditions count against the same budget.
 - On routine I/O failure (e.g. file not found), returns `0`.
 
 ## 2.7 close_scroll
@@ -432,6 +436,33 @@ accept any mystery value, named or anonymous.
 
 Every mystery checks that `d` is a Diptych: `Canon Error: keys expects a Diptych, got …`.
 
+## 4C. Book of the Scriptorium (`std:scriptorium`)
+
+Works with whole UTF-8 files by name; there is no descriptor to close. Use `std:genesis`
+(`open_scroll`, `read_passage`) to read or write piece by piece.
+
+| Mystery | Result | Notes |
+|---|---|---|
+| `recite(path)` | `Text` | The whole file (`__recite`). |
+| `verses(path)` | `Procession[Text]` | Its lines without line endings (`__verses`). |
+| `transcribe(path, text)` | Void | Creates or replaces the file (`__transcribe`). |
+| `transcribe_verses(path, lines)` | Void | Creates or replaces it, one line per Text. |
+| `add_verse(path, line)` | Void | Appends one line, creating the file if needed (`__add_verse`). |
+| `is_kept(path)` | `Bool` | Whether a file or directory exists (`__is_kept`). |
+| `catalogue(path)` | `Procession[Text]` | Sorted names in a directory; subdirectories end with `/` (`__catalogue`). |
+| `found_skete(path)` | Void | Creates a directory and its missing parents (`__found_skete`). |
+| `bury(path)` | Void | Deletes a file for good; a directory is refused (`__bury`). |
+
+Failure behavior:
+
+- Unlike `open_scroll`, which returns `0`, a routine failure raises a `LogosError` that `vigil`
+  can catch, e.g. `Anathema: Scroll 'psalter.txt' was not found.` It names the path as the
+  program wrote it, never the host's full path.
+- Paths obey the same sandbox as `__sys_open`: leaving the program's directory, directly or
+  through a link, and writing or burying an executable or source file are `SecurityError`s.
+- Burying a link removes the link, not what it points to.
+- Text that cannot be encoded as UTF-8 is refused before the old file is touched.
+
 ## 5. Built-in Mysteries (Runtime-Injected)
 
 These are implicitly injected by runtime startup and available without import.
@@ -554,6 +585,10 @@ Signature:
 Contract:
 
 - Returns env var text or empty string if missing.
+- Default-deny: only names granted with `--allow-env NAME` (`SecurityContext.allowed_env`;
+  `*` grants all) are read. Any other name returns `""` exactly like an unset variable, so a
+  sandboxed script can neither read secrets such as `GITHUB_TOKEN` nor probe whether they exist.
+- `key` must be Text (`Canon Error` otherwise).
 
 ### __sys_time
 
@@ -597,7 +632,8 @@ Contract:
 - Blocks traversal and symlink escape outside base path, raising a `SecurityError` immediately.
 - Write/append modes refuse executable and source files (`SecurityError`).
 - Mode must be `0`, `1` or `2`; anything else raises a `LogosError`.
-- At most 64 scrolls may be open at once; all scrolls are closed when the run ends
+- At most 64 scrolls may be open at once across the program and its imported traditions;
+  all scrolls, the modules' included, are closed when the run ends
   (`LogosInterpreter.close()`, called by the CLI).
 - Opens in UTF-8 text mode.
 - Returns file descriptor >= 3 on success.
@@ -661,7 +697,10 @@ Signature:
 
 Contract:
 
-- Injected as startup argument tail from host process.
+- The arguments given after the script on the command line: `logos prog.lg a b` gives
+  `["a", "b"]`, wherever interpreter flags appear. Arguments that start with `-` go after
+  `--` (`logos prog.lg -- --verbose`). Embedders pass `script_args=` to `LogosInterpreter`;
+  the default is `[]`. Imported modules see the same `argv`.
 
 ## 6. Legacy Canon Bundle (`std:canon`)
 

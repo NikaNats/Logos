@@ -17,7 +17,7 @@ chant condition {
 } amen
 ```
 
-A chant can run forever if `condition` never becomes false. Logos does not currently provide a `break` keyword, so idiomatic loops use explicit state mutation and loop budgets.
+A chant can run forever if `condition` never becomes false. Leave a loop early with `dismiss;` (break) or skip to the next iteration with `again;` (continue), see §1.4; for loops whose end depends on outside state, also keep an explicit loop budget.
 
 #### Idiom: budgeted chant
 
@@ -173,6 +173,27 @@ proclaim P.sum(P.map([1, 2, 3], mystery (x) { offer x * x; } amen));   // ☩ 14
 `dismiss` and `again` act on the innermost loop of the same mystery and are rejected
 before the program runs if there is no such loop.
 
+### 1.4a Intoned text and scrolls
+
+`intone` weaves values into a text; `std:scriptorium` reads and writes whole files:
+
+```logos
+tradition "std:scriptorium" as Scriptorium;
+
+inscribe candles = diptych { "Paisios": 12, "Porphyrios": 7 };
+litany name in candles {
+    Scriptorium.add_verse("ledger.txt", intone "{name:.<14}{candles[name]:>4}");
+} amen
+litany line in Scriptorium.verses("ledger.txt") { proclaim line; } amen
+// ☩ Paisios.......  12
+// ☩ Porphyrios....   7
+
+proclaim intone "Oil: {2.5 * 3:.2}, {{braces}} stay.";   // ☩ Oil: 7.50, {braces} stay.
+```
+
+A quote inside a hole is written `\"` (`intone "{candles[\"Paisios\"]}"`); binding the value to
+a name first usually reads better.
+
 ### 1.5 Closures and function values
 
 Mysteries see the variables around their definition, never their caller's locals. A mystery
@@ -213,10 +234,11 @@ Default behavior is strict:
 Relevant flags of the `logos` CLI:
 
 - `--unsafe-ffi`: enables permissive FFI baseline policy.
+- `--allow-lib LIB` / `--allow-func LIB:FUNC`: allow one library, and whitelist individual functions in it (`--allow-func m:cos` implies `--allow-lib m`). A library allowed without any `--allow-func` exposes no functions.
 - `--allow-unsafe-pointers`: allows pointer-like FFI types such as `Text`/`String`.
-- `--allow-inferred-ffi-signatures`: allows runtime arg-type inference when declaration omits params.
+- `--allow-inferred-ffi-signatures`: allows runtime arg-type inference when a declaration omits params, and untyped parameters or an omitted return type (which then default to `Float`). Without it such declarations are rejected.
 - `--ffi-backend {ctypes|rust|wasm}`: backend policy gate. Raw Apocrypha bindings require `ctypes` policy.
-- `--require-os-sandbox-for-ffi` with `--sandbox-attestation-env`: requires sandbox attestation before loading any foreign library.
+- `--require-os-sandbox-for-ffi` with `--sandbox-attestation-env`: requires sandbox attestation before loading any foreign library. This is an *attestation*, not detection: Logos only checks that the named environment variable holds a recognised value (`seccomp`, `landlock`, `appcontainer`, …). Whoever launches Logos must actually apply that sandbox; the flag guards against forgetting to, not against a launcher that lies.
 
 Note on naming: this guide uses the CLI spelling (`--allow-unsafe-pointers`). Some prose may refer to the internal setting as `allow_unsafe_pointers`.
 
@@ -225,7 +247,8 @@ Note on naming: this guide uses the CLI spelling (`--allow-unsafe-pointers`). So
 Current runtime mappings (`FFIManager.get_ctype`):
 
 - `HolyFloat`, `Float`, `Double` -> `ctypes.c_double`
-- `HolyInt`, `Int` -> `ctypes.c_longlong`
+- `HolyInt` -> `ctypes.c_longlong` (64-bit `long long`)
+- `Int` -> `ctypes.c_int` (C `int`, 32-bit), so `abs(n: Int) -> Int` matches `int abs(int)`
 - `Bool`, `Verily`, `Nay` -> `ctypes.c_bool`
 - `Text`, `String` -> `ctypes.c_char_p` (raw pointer boundary)
 
@@ -236,7 +259,8 @@ Security note on types:
 Argument marshalling behavior:
 
 - `Text`/`String` args are UTF-8 encoded to bytes for `c_char_p`.
-- Numeric args are converted with Python `float(...)` / `int(...)`.
+- Floating parameters accept any number; integer parameters (`Int`, `HolyInt`) accept only whole numbers that fit the C type, otherwise a `LogosError` is raised instead of truncating.
+- With inferred signatures, a `HolyInt` argument is passed as `long long` and a `HolyFloat` as `double`; any other value is an error. Declare the signature when the C function takes `double` (inference cannot know that `cos(1)` means `cos(1.0)`).
 
 ### 2.3 Prefer explicit signatures over inference
 
@@ -245,6 +269,8 @@ Good:
 ```logos
 apocrypha "msvcrt" mystery puts(s: Text) -> HolyInt;
 ```
+
+Run it with `logos prog.lg --allow-func msvcrt:puts --allow-unsafe-pointers` (Windows; on Linux the C library is `c`, e.g. `--allow-func c:puts`).
 
 Risky/less safe (inferred arg types at call time):
 
@@ -308,8 +334,9 @@ Direct import:
 tradition "math.lg";
 ```
 
-- Exports are merged into current scope as protected ModuleFunction bindings, meaning they always execute in their native module interpreter context.
-- Name collisions can overwrite existing names.
+- Exports are merged into the current scope as protected ModuleFunction bindings, meaning they always execute in their native module interpreter context.
+- The module's declared global types and icon schemas come along: a global declared with another type, or an icon of the same name with a different schema, is an error.
+- Inside a mystery or block, a direct import binds locals (like `inscribe`), never outer variables.
 
 Alias import:
 
@@ -320,6 +347,8 @@ proclaim Math.square(4);
 ```
 
 - Exports are namespaced under alias; call exported mysteries as `Alias.name(args)`.
+- Only the alias is bound: the module's global types and icon schemas stay in its namespace, so two aliased modules may both declare `count` with different types. Icon values the module returns are still checked against its schema (closed records).
+- The namespace is closed: `amend Alias.x = v;` must name an existing export and honour its declared type, and `Alias["x"]` indexing is rejected.
 - Better for large programs and collision prevention.
 
 Recommended default for multi-file projects: alias imports.
@@ -335,11 +364,15 @@ programs/
   infra/
     io.lg
     ffi_math.lg
-lib/
-  canon.lg
-  genesis.lg
-  numeri.lg
-  psalms.lg
+```
+
+The bundled canon ships inside the package (`src/logos_lang/lib/`: `canon.lg`, `genesis.lg`,
+`numeri.lg`, `psalms.lg`, `processions.lg`, `diptychs.lg`, `scriptorium.lg`) and is imported by name with the
+`std:` scheme, wherever the program lives:
+
+```logos
+tradition "std:processions" as P;
+tradition "std:diptychs" as D;
 ```
 
 In `main.lg`, prefer explicit aliases:

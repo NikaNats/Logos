@@ -43,7 +43,7 @@ class StaticTypeAnalyzer:
 
     @classmethod
     def _collect_rebound_names(cls, tree: Tree[Any]) -> Set[str] | None:
-        """Names the program binds anywhere, or None if an un-aliased ``tradition`` may
+        """Names the program binds or amends anywhere, or None if an un-aliased ``tradition`` may
         bind any name. A builtin's known return type is trusted only for names that are
         never rebound: ``mystery measure(x) { offer "a"; } amen`` makes ``measure`` Text."""
         names: Set[str] = set()
@@ -56,6 +56,12 @@ class StaticTypeAnalyzer:
                 names.add(str(node.children[1]))
             elif node.data == "tradition":
                 names.add(str(node.children[1]))
+            elif node.data == "amend" and node.children:
+                # `amend measure = mystery (x) { offer "a"; } amen;` rebinds a builtin as
+                # surely as `inscribe` does (builtins are ordinary globals).
+                target = node.children[0]
+                if isinstance(target, Tree) and target.data == "mut_var" and target.children:
+                    names.add(str(target.children[0]))
         return names
 
     def _walk_statements(self, statements: Iterable[Any]) -> None:
@@ -170,7 +176,7 @@ class StaticTypeAnalyzer:
             literal = str(node.children[0]) if node.children else "0"
             return "HolyFloat" if "." in literal else "HolyInt"
 
-        if rule == "string":
+        if rule in {"string", "intonation"}:
             return "Text"
 
         # Logical operators either yield a Bool or raise, so "Bool" is sound for them.

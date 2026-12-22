@@ -18,10 +18,7 @@ logos = "logos_lang.cli:main"
 
 [project.optional-dependencies]
 lsp = [
-  "pygls>=2.0.0",
-]
-build = [
-  "pyinstaller>=6.0",
+  "pygls>=2.0.0,<3",
 ]
 
 [dependency-groups]
@@ -30,8 +27,8 @@ dev = [
   "mypy>=1.11.0",
   "mutmut>=3.3.1",
   "psutil>=7.0.0",
-  # The LSP test suites import the legacy pygls server unconditionally.
-  "pygls>=2.0.0",
+  # The language server and its test suites; the same range as the `lsp` extra.
+  "pygls>=2.0.0,<3",
   "pytest>=8.0.0",
   "ruff>=0.13.0",
 ]
@@ -50,8 +47,7 @@ line-length = 100
 extend-exclude = [
   ".venv",
   ".specify",
-  "packages/logos-vscode/server/bin",
-  "packages/logos-vscode/server/build",
+  "packages/logos-vscode/server/libs",
 ]
 
 [tool.ruff.lint]
@@ -67,7 +63,7 @@ testpaths = ["tests"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src/logos_lang", "packages/logos-vscode/server/lsp_server.py"]
+files = ["src/logos_lang", "packages/logos-vscode/server/launch.py"]
 mypy_path = "src"
 pretty = true
 show_error_codes = true
@@ -77,7 +73,7 @@ warn_unused_configs = true
 # Used by the editor / Claude Code LSP for navigation; mypy (strict) is the authoritative checker.
 venvPath = "."
 venv = ".venv"
-include = ["src", "packages/logos-vscode/server"]
+include = ["src", "packages/logos-vscode/server/launch.py"]
 pythonVersion = "3.12"
 
 [tool.mutmut]
@@ -87,6 +83,8 @@ runner = "python -m pytest -q"
 also_copy = ["tests/fixtures/"]
 
 [tool.coverage.run]
+# The language server is exercised as the editor runs it: in a process of its own.
+patch = ["subprocess"]
 source = ["logos_lang"]
 branch = false
 omit = ["*/logos_lang/__main__.py"]

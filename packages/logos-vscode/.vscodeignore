@@ -1,10 +1,10 @@
 .vscode/**
+.vscode-test/**
 **/__pycache__/**
 **/*.pyc
-server/build/**
+scripts/**
 src/**
+dist/test/**
 tsconfig.json
 *.ts
 **/*.map
-
-# Keep dist JS, but exclude maps above if desired.

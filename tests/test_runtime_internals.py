@@ -68,8 +68,12 @@ class RuntimeInternalsTests(unittest.TestCase):
             ffi.get_ctype("Unknown")
         self.assertIs(ffi.infer_ctype_from_value("x"), ctypes.c_char_p)
         self.assertIs(ffi.infer_ctype_from_value(True), ctypes.c_bool)
-        self.assertIs(ffi.infer_ctype_from_value(1), ctypes.c_double)
-        self.assertIs(ffi.infer_ctype_from_value(object()), ctypes.c_double)
+        # HolyInt infers a 64-bit C integer, not a double; unknown values are an error.
+        self.assertIs(ffi.infer_ctype_from_value(1), ctypes.c_longlong)
+        self.assertIs(ffi.infer_ctype_from_value(1.5), ctypes.c_double)
+        self.assertIs(ffi.get_ctype("Int"), ctypes.c_int)
+        with self.assertRaisesRegex(logos_lang.LogosError, "declare explicit parameter types"):
+            ffi.infer_ctype_from_value(object())
 
     def test_ffi_infer_pointer_blocked_in_safe_mode(self) -> None:
         ffi = self._make_ffi(allow_unsafe=False)

@@ -1,0 +1,12 @@
+{
+  "Mystery": { "prefix": "mystery", "description": "Function", "body": ["mystery ${1:name}(${2}) {", "\t$0", "} amen"] },
+  "Icon": { "prefix": "icon", "description": "Record type", "body": ["icon ${1:Name} {", "\t${2:field}: ${3:Text};$0", "} amen"] },
+  "Discern": { "prefix": "discern", "description": "If", "body": ["discern (${1:condition}) {", "\t$0", "} amen"] },
+  "Discern otherwise": { "prefix": "discern otherwise", "description": "If / else", "body": ["discern (${1:condition}) {", "\t$2", "} otherwise {", "\t$0", "} amen"] },
+  "Chant": { "prefix": "chant", "description": "While", "body": ["chant ${1:condition} {", "\t$0", "} amen"] },
+  "Litany": { "prefix": "litany", "description": "For each", "body": ["litany ${1:item} in ${2:items} {", "\t$0", "} amen"] },
+  "Vigil": { "prefix": "vigil", "description": "Try / catch", "body": ["vigil {", "\t$1", "} confess ${2:sin} {", "\tproclaim ${2:sin};$0", "} amen"] },
+  "Contemplate": { "prefix": "contemplate", "description": "Match", "body": ["contemplate (${1:value}) {", "\taspect ${2:pattern}: ${3:silence;}", "\taspect _: ${0:silence;}", "} amen"] },
+  "Tradition": { "prefix": "tradition", "description": "Import a canon book", "body": ["tradition \"std:${1|psalms,numeri,processions,diptychs,genesis,canon|}\"${2: as ${3:Name}};$0"] },
+  "Inscribe": { "prefix": "inscribe", "description": "Declare a variable", "body": ["inscribe ${1:name} = ${2:value};$0"] }
+}

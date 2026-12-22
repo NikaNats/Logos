@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
-
-from lark import Lark
 
 from logos_lang import (
     LOGOS_GRAMMAR,
@@ -58,10 +56,6 @@ __all__ = [
     "LogosInterpreter",
     "run_repl",
     "main",
-    "Lark",
-    "os",
-    "sys",
-    "ctypes",
 ]
 
 
@@ -85,7 +79,7 @@ def run_repl(interpreter: LogosInterpreter) -> None:  # pragma: no cover
         except LogosExit:
             break
         except Exception as e:
-            interpreter.io.emit("Anathema:", str(e))
+            interpreter.io.emit("☨", _with_counsel(str(e), e))
     interpreter.close()
 
 
@@ -129,10 +123,34 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("script", nargs="?", help="Path to the liturgy script (.lg)")
     parser.add_argument(
+        "script_args",
+        nargs="*",
+        help="Arguments for the script, visible to it as `argv`. Flags may come before or "
+        "after the script; put script arguments that start with '-' after '--'.",
+    )
+    parser.add_argument(
         "--unsafe-ffi", action="store_true", help="Enable permissive FFI bindings"
     )
     parser.add_argument(
-        "--allow-lib", action="append", default=[], help="Whitelist specific library for FFI"
+        "--allow-lib",
+        action="append",
+        default=[],
+        help="Allow an FFI library (its functions still need --allow-func).",
+    )
+    parser.add_argument(
+        "--allow-func",
+        action="append",
+        default=[],
+        metavar="LIB:FUNC",
+        help="Whitelist one FFI function, e.g. --allow-func m:cos (implies --allow-lib m).",
+    )
+    parser.add_argument(
+        "--allow-env",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Let env()/get_env read this environment variable ('*' for all). "
+        "Default: none; ungranted names read as unset.",
     )
     parser.add_argument(
         "--allow-unsafe-pointers",
@@ -169,9 +187,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--execution-engine",
-        choices=["visitor", "vm-hybrid", "vm", "vm-strict"],
-        default="vm-hybrid",
-        help="Execution engine: classic AST visitor, hybrid VM fallback, or strict VM-only mode.",
+        choices=["compiled", "visitor", "vm-hybrid", "vm", "vm-strict"],
+        default="compiled",
+        help="Execution engine: compiled closures (default, fastest), classic AST visitor, "
+        "bytecode VM with visitor fallback, or strict VM-only mode.",
     )
     parser.add_argument(
         "--disable-static-type-elision",
@@ -206,13 +225,24 @@ def _configure_security(args: argparse.Namespace) -> SecurityContext:
     """Build and configure the SecurityContext from CLI flags."""
     security = SecurityContext.permissive() if args.unsafe_ffi else SecurityContext.strict()
 
+    for spec in args.allow_func:
+        lib, sep, func = spec.partition(":")
+        if not sep or not lib or not func:
+            raise LogosError(f"--allow-func expects LIB:FUNC (e.g. m:cos), got {spec!r}.")
+        security.allow_ffi = True
+        security.whitelist.setdefault(lib, set()).add(func)
+
     if args.allow_lib:
         security.allow_ffi = True
         for lib in args.allow_lib:
-            if lib not in security.whitelist:
-                security.whitelist[lib] = set()
+            security.whitelist.setdefault(lib, set())
         if any(len(security.whitelist.get(lib, set())) == 0 for lib in args.allow_lib):
-            print("☩ Warning: Library allowed via CLI but no functions whitelisted.")
+            print(
+                "☩ Warning: Library allowed via CLI but no functions whitelisted; "
+                "add --allow-func LIB:FUNC."
+            )
+
+    security.allowed_env = set(args.allow_env)
 
     if args.allow_unsafe_pointers:
         security.allow_unsafe_pointers = True
@@ -235,18 +265,55 @@ def _display_path(path: str | None) -> str | None:
         return os.path.basename(path)
 
 
+_WORD = re.compile(r'"(?:[^"\\]|\\.)*"|\w+|[^\s\w]+')
+
+
+def _excerpt(source: str, line: int, column: int) -> str:
+    """The offending line with the word at ``column`` underlined."""
+    rows = source.split("\n")
+    if not 1 <= line <= len(rows):
+        return ""
+    row = rows[line - 1].rstrip("\r")
+    at = max(column - 1, 0)
+    word = _WORD.match(row, at)
+    # Tabs are kept in the margin so the carets stay under the word.
+    margin = "".join("\t" if ch == "\t" else " " for ch in row[:at])
+    gutter = " " * len(str(line))
+    carets = "^" * (len(word.group()) if word else 1)
+    return f"  {line} | {row}\n  {gutter} | {margin}{carets}"
+
+
+def _with_counsel(message: str, exc: BaseException) -> str:
+    hint = getattr(exc, "hint", None)
+    return f"{message}\n  Counsel: {hint}" if hint else message
+
+
 def _format_fatal(exc: BaseException) -> str:
-    if isinstance(exc, LogosError):
-        return exc.describe(_display_path(exc.source_file))
-    return str(exc)
+    """``file:line:col: message``, then the source line and any counsel."""
+    if not isinstance(exc, LogosError):
+        return str(exc)
+    message = exc.describe(_display_path(exc.source_file))
+    if exc.source_file and exc.line is not None:
+        try:
+            source = Path(exc.source_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            source = ""
+        excerpt = _excerpt(source, exc.line, exc.column or 1)
+        if excerpt:
+            message = f"{message}\n{excerpt}"
+    return _with_counsel(message, exc)
 
 
 def main() -> None:
     """Entrypoint for the Logos interpreter CLI."""
     parser = _build_arg_parser()
-    args = parser.parse_args()
+    # Intermixed: interpreter flags may appear before or after the script and its arguments.
+    args = parser.parse_intermixed_args()
 
-    security = _configure_security(args)
+    try:
+        security = _configure_security(args)
+    except LogosError as exc:
+        parser.error(str(exc))
     trusted_lsp_types = _load_trusted_lsp_types(args.lsp_type_elision_file)
 
     interpreter = LogosInterpreter(
@@ -255,6 +322,7 @@ def main() -> None:
         execution_engine=args.execution_engine,
         enable_static_type_elision=not args.disable_static_type_elision,
         trusted_lsp_types=trusted_lsp_types,
+        script_args=args.script_args,
     )
 
     if not args.script:
@@ -308,7 +376,9 @@ def main() -> None:
         try:
             print(f"☨ FATAL ERROR ☨\n{message}")
         except UnicodeEncodeError:
-            print(f"FATAL ERROR\n{message}")
+            # A console that cannot show the cross may not show the source line either.
+            encoding = sys.stdout.encoding or "ascii"
+            print(f"FATAL ERROR\n{message}".encode(encoding, "replace").decode(encoding))
         sys.exit(1)
     finally:
         interpreter.close()

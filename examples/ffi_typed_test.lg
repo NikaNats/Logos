@@ -1,8 +1,15 @@
-# Typed FFI binding demo
-# Return/arg types declared in the apocrypha syntax.
+# Run with: uv run logos examples/ffi_typed_test.lg --unsafe-ffi
+# Typed FFI binding demo: return/arg types declared in the apocrypha syntax.
+# Int is a C int (32-bit) and HolyInt a C long long, so abs(int) is declared with Int.
+# Portable: libm/libc on Linux and macOS, falling back to the Windows C runtime.
 
-apocrypha "msvcrt" mystery cos(x: Float) -> Float;
-apocrypha "msvcrt" mystery abs(n: Int) -> Int;
+vigil {
+    apocrypha "m" mystery cos(x: Float) -> Float;
+    apocrypha "c" mystery abs(n: Int) -> Int;
+} confess unavailable {
+    apocrypha "msvcrt" mystery cos(x: Float) -> Float;
+    apocrypha "msvcrt" mystery abs(n: Int) -> Int;
+} amen
 
 mystery main() {
     inscribe pi = 3.14159;

@@ -1,0 +1,3 @@
+// Regression: `write` on a built-in type name forged a value the type checker accepted.
+inscribe n: HolyInt = write HolyInt { fake = 1 };
+proclaim n + 1;

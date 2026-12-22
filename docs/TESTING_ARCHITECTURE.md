@@ -20,6 +20,9 @@ This document maps production-hardening test domains to concrete suites in this 
   - `otherwise discern` chains and optional `otherwise`, under both engines.
   - Alias member calls (`Numeri.max(...)`), call chaining and member-call error paths.
   - `parse_source` syntax errors: location, readable expectations, missing-`;` hint.
+- File: `tests/test_error_messages.py`
+- Coverage: counsel for misspelt and foreign words, canon names, unclosed blocks and wrong
+  calls on both engines; syntax fixes that really mend the source; the CLI's source excerpt.
 
 ### 1.2) Lexical scoping and closures
 
@@ -41,12 +44,20 @@ This document maps production-hardening test domains to concrete suites in this 
   - Diptych literals, reads, item mutation, key rules, error messages, type identity.
   - `std:processions`, `std:diptychs` and the new `std:psalms` text helpers.
 
+### 1.4) Intoned text and the scriptorium
+
+- File: `tests/test_intone_and_scriptorium_dogma.py`
+- Coverage:
+  - `intone` holes, escapes, nesting, format specs and located syntax errors on both engines.
+  - `std:scriptorium` round trips, catchable failures, and sandbox escapes through paths and links.
+
 ## 2) AST-Aware Property-Based Testing
 
 - File: `tests/fuzz/test_fuzz_parser.py`
 - Coverage:
   - Grammar-aware recursive generation for syntactically valid, semantically chaotic programs.
   - Interpreter invariant: valid generated programs may fail with `LogosError`/`SecurityError`, but must not leak unhandled native exceptions.
+  - Structured generator (`_structured_program_strategy`): icons and `write` (also of built-in type names), `amend`/read through `.attr` and `[]` on icons, module aliases, Text, numbers and collections with ill-typed indices, typed mysteries and closures whose `offer` tail-calls builtins or other mysteries, `vigil`, `contemplate`, cyclic values and amended builtins; checked for no host-exception leaks and elision on/off parity.
 
 ## 3) Out-of-Process FFI Resilience
 
@@ -59,20 +70,18 @@ This document maps production-hardening test domains to concrete suites in this 
 ## 4) End-to-End LSP Verification
 
 - Files:
-  - `tests/test_lsp.py` (semantic engine checks)
-  - `tests/test_lsp_jsonrpc.py` (real JSON-RPC over stdio)
+  - `tests/test_lsp.py` (analysis, without the protocol)
+  - `tests/test_lsp_jsonrpc.py` (real JSON-RPC over stdio, started through the extension's
+    `packages/logos-vscode/server/launch.py`)
 - Coverage:
-  - `initialize`/`didOpen`/`didChange` lifecycle with `textDocument/publishDiagnostics` assertions.
-  - pygls API compatibility for workspace/document and diagnostics publication in
-    `packages/logos-vscode/server/lsp_server.py`.
-- Extension host:
-  - `packages/logos-vscode/src/test/**` with `@vscode/test-electron` harness.
-  - Run with `npm run test:extension-host` in `packages/logos-vscode`.
-
-- TypeScript server unit tests:
-  - `packages/logos-vscode/src/test/unit/analysis.test.ts` covers diagnostics ranges, `#`/`//`
-    comments, semantic tokens and inlay hints from `src/analysis.ts` in plain Node.
-  - Run with `npm run test:unit` in `packages/logos-vscode`.
+  - Every kind of problem, and programs that must have none (`examples/`, `programs/`, the canon).
+  - Soundness: an error reported for a generated straight-line program is always raised when
+    the interpreter runs it.
+  - Imports (names, icons, cycles, broken files, unsaved copies), tokens, hints, hover,
+    completion, quick fixes, navigation, UTF-16 positions.
+- Extension:
+  - `npm run test:unit` in `packages/logos-vscode`: finding a suitable Python, in plain Node.
+  - `npm run test:extension-host`: activation and diagnostics inside a real VS Code.
 
 ## 5) Advanced Sandbox Penetration
 
@@ -89,8 +98,18 @@ This document maps production-hardening test domains to concrete suites in this 
   shadowing, module export sync and cyclic imports, import-root containment, closed icon
   records, Bool/number equality, `vigil` vs `SecurityError`, `depart` as `LogosExit`, scroll
   limits/modes/protected writes, and error source locations on both engines.
+- File: `tests/test_audit_hardening.py` (with `tests/fixtures/security/*_bypass.lg`,
+  `write_builtin_forgery.lg`, `icon_reserved_field.lg`, `module_export_injection.lg`)
+- Coverage: `[]` cannot bypass icon/module guards, `write` cannot forge built-in values,
+  tail calls keep every return type, `offer` evaluates arguments once, amended builtins are
+  not trusted by static elision, aliased imports do not leak types/icons, closed module
+  namespaces, a program-wide scroll quota closed with the program, directory/binary imports,
+  default-deny `env`, recursion-policy bounds, cyclic values, HolyInt-only indices, FFI
+  signatures (`Int` = C `int`), `--allow-func`/`--allow-env`/`argv` CLI handling.
 - Engine parity: `tests/test_scoping_and_icons_dogma.py` and `tests/test_type_enforcement_dogma.py`
-  run every dogma under both `visitor` and `vm-hybrid`.
+  run every dogma under `compiled`, `visitor` and `vm-hybrid`.
+- `tests/test_compiled_engine.py`: the default `compiled` engine matches the visitor's output,
+  error text and error location on every fixture and example; module globals stay in sync.
 
 ## 6) Mutation Testing
 

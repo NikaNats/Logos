@@ -48,7 +48,7 @@
                 },
                 {
                     "name": "keyword.other.statement.logos",
-                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write|diptych)\\b"
+                    "match": "\\b(proclaim|inscribe|amend|offer|apocrypha|tradition|as|transfigure|into|supplicate|write|diptych|intone)\\b"
                 },
                 {
                     "name": "storage.type.logos",
@@ -80,7 +80,7 @@
             "patterns": [
                 {
                     "name": "support.type.logos",
-                    "match": "\\b(HolyInt|Int|HolyFloat|Float|Double|Text|String|Bool|Procession|Mystery)\\b"
+                    "match": "\\b(HolyInt|Int|HolyFloat|Float|Double|Text|String|Bool|Procession|Diptych|Module|Mystery)\\b"
                 },
                 {
                     "name": "support.function.builtin.logos",

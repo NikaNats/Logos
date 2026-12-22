@@ -14,7 +14,7 @@ PARSER = logos_lang.create_parser()
 
 # Functions are not lowered to bytecode, so vm-hybrid runs these programs on the visitor;
 # programs mixing lowered top-level code with calls still exercise the VM's CALL path.
-ENGINES = ("visitor", "vm-hybrid")
+ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def _run(source: str, engine: str, base_path: str | None = None) -> list[str]:

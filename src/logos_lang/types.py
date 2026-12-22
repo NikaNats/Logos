@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Set, Tuple
 
 
 def unescape_string(raw_val: str) -> str:
@@ -38,16 +38,32 @@ def unescape_string(raw_val: str) -> str:
     return "".join(result)
 
 
-def logos_repr(value: Any) -> str:
-    """Render a value nested inside a Diptych the way Logos source would write it."""
+def logos_repr(value: Any, _active: Optional[Set[int]] = None) -> str:
+    """Render a value the way Logos source would write it (Text quoted).
+
+    Self-referencing aggregates (``amend d["self"] = d;``) render the repeated reference
+    as ``[...]`` / ``diptych {...}`` instead of recursing forever.
+    """
     if value is True:
         return "Verily"
     if value is False:
         return "Nay"
     if isinstance(value, str):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    if isinstance(value, list):
-        return "[" + ", ".join(logos_repr(v) for v in value) + "]"
+    if isinstance(value, (list, Diptych)):
+        active = _active if _active is not None else set()
+        if id(value) in active:
+            return "[...]" if isinstance(value, list) else "diptych {...}"
+        active.add(id(value))
+        try:
+            if isinstance(value, list):
+                return "[" + ", ".join(logos_repr(v, active) for v in value) + "]"
+            entries = ", ".join(
+                f"{logos_repr(k, active)}: {logos_repr(v, active)}" for k, v in value.items()
+            )
+            return f"diptych {{{entries}}}"
+        finally:
+            active.discard(id(value))
     return repr(value)
 
 
@@ -61,8 +77,7 @@ class Diptych(dict):  # type: ignore[type-arg]
     KEY_TYPES = ("Text", "HolyInt")
 
     def __repr__(self) -> str:
-        entries = ", ".join(f"{logos_repr(k)}: {logos_repr(v)}" for k, v in self.items())
-        return f"diptych {{{entries}}}"
+        return logos_repr(self)
 
     __str__ = __repr__
 
@@ -124,27 +139,42 @@ class TypeCanon:
         return False
 
     @classmethod
-    def values_equal(cls, left: Any, right: Any) -> bool:
+    def values_equal(
+        cls, left: Any, right: Any, _assumed: Optional[Set[Tuple[int, int]]] = None
+    ) -> bool:
         """Language-level ``is``: defined for all operands, but never equates Bool with numbers.
 
         Python's ``bool`` subclasses ``int`` (``True == 1``), so plain ``==`` would make
-        ``1 is Verily`` true. Aggregates compare element-wise with the same rule.
+        ``1 is Verily`` true. Aggregates compare element-wise with the same rule. Cyclic
+        aggregates terminate: a pair of containers already being compared is assumed equal
+        (any real difference is still found elsewhere in the walk).
         """
         left_is_bool = isinstance(left, bool)
         right_is_bool = isinstance(right, bool)
         if left_is_bool or right_is_bool:
             return left_is_bool and right_is_bool and left is right
-        if isinstance(left, list) and isinstance(right, list):
-            return len(left) == len(right) and all(
-                cls.values_equal(a, b) for a, b in zip(left, right)
-            )
         if isinstance(left, Diptych) != isinstance(right, Diptych):
             return False
-        if isinstance(left, dict) and isinstance(right, dict):
-            return left.keys() == right.keys() and all(
-                cls.values_equal(left[k], right[k]) for k in left
+        both_lists = isinstance(left, list) and isinstance(right, list)
+        both_dicts = isinstance(left, dict) and isinstance(right, dict)
+        if not (both_lists or both_dicts):
+            if isinstance(left, (list, dict)) or isinstance(right, (list, dict)):
+                return False
+            return bool(left == right)
+        if left is right:
+            return True
+        assumed = _assumed if _assumed is not None else set()
+        pair = (id(left), id(right))
+        if pair in assumed:
+            return True
+        assumed.add(pair)
+        if both_lists:
+            return len(left) == len(right) and all(
+                cls.values_equal(a, b, assumed) for a, b in zip(left, right)
             )
-        return bool(left == right)
+        return left.keys() == right.keys() and all(
+            cls.values_equal(left[k], right[k], assumed) for k in left
+        )
 
     @classmethod
     def resolve_binary_op(cls, op: str, left_t: str, right_t: str) -> Optional[str]:
@@ -173,3 +203,20 @@ class TypeCanon:
             return "Bool"
 
         return None
+
+
+# Declared types whose values always have exactly this host type, so `type(value) is …`
+# settles the common case of a type check. A miss proves nothing (a HolyFloat may hold an
+# int): the full check in TypeCanon decides.
+EXACT_HOST_TYPES: Dict[str, type] = {
+    "HolyInt": int,
+    "Int": int,
+    "HolyFloat": float,
+    "Float": float,
+    "Double": float,
+    "Text": str,
+    "String": str,
+    "Bool": bool,
+    "Procession": list,
+    "Diptych": Diptych,
+}

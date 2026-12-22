@@ -1,124 +1,151 @@
-import * as fs from 'fs';
-import * as path from 'path';
-import { ExtensionContext, workspace, window } from 'vscode';
+import * as path from "path";
 import {
-  LanguageClient,
-  LanguageClientOptions,
-  ServerOptions,
-  TransportKind,
-} from 'vscode-languageclient/node';
+  commands,
+  ExtensionContext,
+  ProcessExecution,
+  Task,
+  TaskPanelKind,
+  TaskRevealKind,
+  tasks,
+  TaskScope,
+  Uri,
+  window,
+  workspace,
+} from "vscode";
+import { LanguageClient } from "vscode-languageclient/node";
+
+import { findPython, pythonCandidates, PythonCommand } from "./python";
 
 let client: LanguageClient | undefined;
+let python: PythonCommand | undefined;
 
-export function activate(context: ExtensionContext) {
-  const serverOptions = resolveServerOptions(context);
-
-  const clientOptions: LanguageClientOptions = {
-    documentSelector: [{ scheme: 'file', language: 'logos' }],
-    synchronize: {
-      fileEvents: workspace.createFileSystemWatcher('**/.clientrc'),
-    },
-  };
-
-  client = new LanguageClient(
-    'logosLanguageServer',
-    'LOGOS Language Server',
-    serverOptions,
-    clientOptions
-  );
-
-  client.start();
-}
-
-function resolveServerOptions(context: ExtensionContext): ServerOptions {
-  const nodeModule = context.asAbsolutePath(path.join('dist', 'server.js'));
-  if (fs.existsSync(nodeModule)) {
-    return {
-      run: {
-        module: nodeModule,
-        transport: TransportKind.ipc,
-      },
-      debug: {
-        module: nodeModule,
-        transport: TransportKind.ipc,
-        options: {
-          execArgv: ['--nolazy', '--inspect=6010'],
-        },
-      },
-    };
-  }
-
-  // Legacy fallback: bundled native executable.
-  const bundledExe = resolveBundledServerExecutable(context);
-  if (bundledExe) {
-    window.showWarningMessage(
-      'Logos: TypeScript language server not found in dist/. Falling back to bundled native server.'
-    );
-    return { command: bundledExe, args: [] };
-  }
-
-  // Last-resort fallback: Python server.
-  const serverPath = context.asAbsolutePath(path.join('server', 'lsp_server.py'));
-  const pythonCommand = resolvePythonCommand();
-
-  window.showWarningMessage(
-    'Logos: TypeScript language server not found in dist/. Falling back to Python server. Run "npm run compile" in packages/logos-vscode to build the TypeScript server.'
-  );
-
-  return {
-    command: pythonCommand,
-    args: [serverPath],
-  };
-}
-
-function resolveBundledServerExecutable(context: ExtensionContext): string | undefined {
-  // Layout inside VSIX:
-  //   server/bin/win32/logos-lang-server.exe
-  // (Other platforms can be added later: server/bin/linux/, server/bin/darwin/)
-  const candidates: string[] = [];
-
-  if (process.platform === 'win32') {
-    candidates.push(
-      context.asAbsolutePath(path.join('server', 'bin', 'win32', 'logos-lang-server.exe'))
-    );
-  } else if (process.platform === 'linux') {
-    candidates.push(context.asAbsolutePath(path.join('server', 'bin', 'linux', 'logos-lang-server')));
-  } else if (process.platform === 'darwin') {
-    candidates.push(context.asAbsolutePath(path.join('server', 'bin', 'darwin', 'logos-lang-server')));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        return candidate;
+export async function activate(context: ExtensionContext): Promise<void> {
+  context.subscriptions.push(
+    commands.registerCommand("logos.run", (uri?: Uri) => runFile(context, uri)),
+    commands.registerCommand("logos.repl", () => startLogos(context, "Confessional", [])),
+    commands.registerCommand("logos.restartServer", () => restart(context)),
+    workspace.onDidGrantWorkspaceTrust(() => restart(context)),
+    workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("logos.pythonPath")) {
+        void restart(context);
       }
-    } catch {
-      // ignore
+    })
+  );
+  await restart(context);
+}
+
+export async function deactivate(): Promise<void> {
+  await client?.stop();
+}
+
+function launcher(context: ExtensionContext): string {
+  return context.asAbsolutePath(path.join("server", "launch.py"));
+}
+
+async function locatePython(): Promise<PythonCommand | undefined> {
+  // A .venv from an untrusted folder is a program its author chose; do not start it.
+  const folders = workspace.isTrusted ? workspace.workspaceFolders ?? [] : [];
+  const roots = folders.map((folder) => folder.uri.fsPath);
+  const configured = workspace.getConfiguration("logos").get<string>("pythonPath", "");
+  python = await findPython(pythonCandidates(configured, roots, process.platform));
+  if (!python) {
+    void offerPython(configured);
+  }
+  return python;
+}
+
+async function offerPython(configured: string): Promise<void> {
+  const message = configured
+    ? `Logos: "${configured}" (logos.pythonPath) is not Python 3.12 or newer.`
+    : "Logos needs Python 3.12 or newer to check and run programs, and none was found.";
+  const settings = "Choose Python…";
+  const download = "Get Python";
+  const choice = await window.showErrorMessage(message, settings, download);
+  if (choice === settings) {
+    await commands.executeCommand("workbench.action.openSettings", "logos.pythonPath");
+  } else if (choice === download) {
+    await commands.executeCommand("vscode.open", Uri.parse("https://www.python.org/downloads/"));
+  }
+}
+
+async function restart(context: ExtensionContext): Promise<void> {
+  const previous = client;
+  client = undefined;
+  await previous?.stop().catch(() => undefined);
+
+  const found = await locatePython();
+  if (!found) {
+    return; // syntax highlighting still works
+  }
+  const [command, ...args] = found;
+  client = new LanguageClient(
+    "logos",
+    "Logos",
+    { command, args: [...args, "-X", "utf8", launcher(context), "lsp"] },
+    {
+      documentSelector: [
+        { scheme: "file", language: "logos" },
+        { scheme: "untitled", language: "logos" },
+      ],
+    }
+  );
+  try {
+    await client.start();
+  } catch {
+    const show = "Show Output";
+    const failed = client;
+    void window
+      .showErrorMessage("Logos: the language server did not start.", show)
+      .then((choice) => choice === show && failed.outputChannel.show());
+  }
+}
+
+async function runFile(context: ExtensionContext, uri?: Uri): Promise<void> {
+  let document = uri
+    ? await workspace.openTextDocument(uri)
+    : window.activeTextEditor?.document;
+  if (!document || document.languageId !== "logos") {
+    void window.showInformationMessage("Logos: open a .lg file to run it.");
+    return;
+  }
+  if (document.isUntitled || document.isDirty) {
+    const wasUntitled = document.isUntitled;
+    if (!(await document.save())) {
+      return;
+    }
+    if (wasUntitled) {
+      // Saving gave it a file, which is a new document in the same editor.
+      document = window.activeTextEditor?.document ?? document;
     }
   }
-
-  return undefined;
+  const file = document.uri.fsPath;
+  const flags = workspace.getConfiguration("logos", document.uri).get<string[]>("runArguments", []);
+  await startLogos(context, path.basename(file), [...flags, file], path.dirname(file));
 }
 
-function resolvePythonCommand(): string {
-  const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
-  const venvPython = workspaceRoot
-    ? process.platform === 'win32'
-      ? path.join(workspaceRoot, '.venv', 'Scripts', 'python.exe')
-      : path.join(workspaceRoot, '.venv', 'bin', 'python')
-    : undefined;
-
-  if (venvPython && fs.existsSync(venvPython)) {
-    return venvPython;
+/** Runs the interpreter in the terminal panel, where `supplicate` can be answered. */
+async function startLogos(
+  context: ExtensionContext,
+  name: string,
+  args: string[],
+  cwd?: string
+): Promise<void> {
+  const found = python ?? (await locatePython());
+  if (!found) {
+    return;
   }
-
-  // Best-effort fallback.
-  return 'python';
-}
-
-export function deactivate(): Thenable<void> | undefined {
-  if (!client) {
-    return undefined;
-  }
-  return client.stop();
+  const [command, ...prefix] = found;
+  const execution = new ProcessExecution(
+    command,
+    [...prefix, "-X", "utf8", launcher(context), "run", ...args],
+    { cwd: cwd ?? workspace.workspaceFolders?.[0]?.uri.fsPath }
+  );
+  const task = new Task({ type: "logos", name }, TaskScope.Workspace, name, "Logos", execution);
+  task.presentationOptions = {
+    reveal: TaskRevealKind.Always,
+    panel: TaskPanelKind.Dedicated,
+    clear: true,
+    focus: true,
+  };
+  await tasks.executeTask(task);
 }

@@ -14,9 +14,9 @@ from logos_lang.bytecode import OpCode
 PARSER = logos_lang.create_parser()
 
 # Programs here are fully lowered, so vm-strict proves the VM runs them without fallback.
-LOWERED_ENGINES = ("visitor", "vm-strict")
+LOWERED_ENGINES = ("compiled", "visitor", "vm-strict")
 # Alias calls go through attribute access, which only the visitor executes.
-ALL_ENGINES = ("visitor", "vm-hybrid")
+ALL_ENGINES = ("compiled", "visitor", "vm-hybrid")
 
 
 def _run(source: str, engine: str, base_path: str | None = None) -> list[str]:
@@ -242,7 +242,7 @@ class SyntaxErrorDogmaTests(unittest.TestCase):
         err = self._error("proclaim (1 + ;\n")
         self.assertEqual((err.line, err.column), (1, 15))
         self.assertIn("unexpected ';'", err.message)
-        self.assertIn("'Verily'", err.message)
+        self.assertIn("expected an expression", err.message)
         self.assertNotIn("Token(", err.message)
 
     def test_unclosed_block_reports_end_of_file(self) -> None:

@@ -11,6 +11,7 @@ class LogosError(Exception):
         line: int | None = None,
         column: int | None = None,
         source_file: str | None = None,
+        hint: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -18,6 +19,9 @@ class LogosError(Exception):
         self.line = line
         self.column = column
         self.source_file = source_file
+        # How to mend the error, shown after it as "Counsel: …". Kept out of ``message``
+        # (and so out of what ``confess`` binds): it is for the author, not the program.
+        self.hint = hint
 
     def attach_location(
         self, line: int | None, column: int | None, source_file: str | None
@@ -59,6 +63,7 @@ class SecurityError(LogosError):
         line: int | None = None,
         column: int | None = None,
         source_file: str | None = None,
+        hint: str | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -66,4 +71,5 @@ class SecurityError(LogosError):
             line=line,
             column=column,
             source_file=source_file,
+            hint=hint,
         )
