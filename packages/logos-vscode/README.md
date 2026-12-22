@@ -1,93 +1,40 @@
 # Logos (Orthodox)
 
-Liturgical programming language support for Logos (`.lg`) in Visual Studio Code.
+VS Code support for [Logos](https://github.com/NikaNats/Logos), a programming language with Orthodox liturgical vocabulary (`.lg` files).
 
-The extension now runs a TypeScript Language Server by default and provides:
+- **Errors as you type**, with the same wording as the interpreter: unknown names, wrong types, missing arguments and fields, broken imports, unreachable code.
+- **Quick fixes** (`Ctrl+.`): misspelt names and keywords, a missing `;` or `amen`, a missing `tradition` import.
+- **Hover** over any word: what `litany` does and where the word comes from, a mystery's signature and the comment above it.
+- **Completion** of keywords, names, icon fields, members of a tradition and `std:` books, with help for a call's parameters.
+- **Go to definition** (also into imported files), find references, outline, type hints, snippets.
+- **Run File** (▷ in the editor's corner) and **Logos: Open Confessional (REPL)**.
 
-- Semantic token highlighting (keywords, declarations, types, built-in calls)
-- Type inlay hints for `inscribe` declarations without explicit annotations
-- TextMate grammar fallback for base syntax scopes
+## Requirements
 
-## Install and test (Debug Mode)
+Python 3.12 or newer. Nothing else needs installing: Logos itself comes with the extension. The workspace's `.venv` is tried first, then the installed Python; set `logos.pythonPath` to choose another.
 
-1. Open the `packages/logos-vscode` folder in VS Code.
-2. Press `F5` to launch an **Extension Development Host** window.
-3. In the new window, create a file named `test.lg`.
-4. Paste your Logos code.
+## Settings
 
-You should see highlighting for:
+| Setting | Meaning |
+|---|---|
+| `logos.pythonPath` | The Python to use. |
+| `logos.runArguments` | Flags for **Run File**, e.g. `["--allow-env", "HOME"]`. |
+| `logos.trace.server` | Log the messages exchanged with the language server. |
 
-- `mystery` (storage/type)
-- `proclaim` (keyword)
-- `Verily` / `Nay` (constants)
-- Strings in `"..."`
-- `//` and `#` line comments (Toggle Line Comment inserts `//`: VS Code allows one line-comment token per language)
+In Restricted Mode, the workspace's `.venv` and the first two settings are ignored.
 
-You should also see type inlay hints such as `: HolyInt` after declarations like:
+## Building
 
-```logos
-inscribe age = 42;
-inscribe is_elder = Verily;
-```
-
-## Packaging (Distribution)
-
-### Default Runtime (Recommended)
-
-The extension ships with a TypeScript Language Server compiled into `dist/server.js`.
-
-Build it before packaging:
+Needs Node and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 cd packages/logos-vscode
-npm install
-npm run compile
+npm ci
+npm run package     # compiles, bundles Logos into server/libs, writes logos-lang-<version>.vsix
 ```
 
-Then create the VSIX:
+Install the result with **Extensions → … → Install from VSIX…**.
 
-```bash
-npx --yes @vscode/vsce package --allow-missing-repository
-```
+To work on the extension, run `npm run bundle:server` once, open this folder in VS Code and press F5. The language server then runs from the repository's `src/`, so changes to the language show after **Logos: Restart Language Server**.
 
-### Legacy Optional Runtime: Bundled Python Binary
-
-If you want a native executable fallback built from the legacy Python server, build it with PyInstaller:
-
-1. Build the Windows server binary:
-
-```powershell
-cd packages\logos-vscode\server
-./build_server_win.ps1
-```
-
-This produces:
-
-- `packages/logos-vscode/server/bin/win32/logos-lang-server.exe`
-
-Then package the extension:
-
-```bash
-cd packages/logos-vscode
-npx --yes @vscode/vsce package --allow-missing-repository
-```
-
-At runtime, the extension resolves servers in this order:
-
-1. TypeScript server (`dist/server.js`)
-2. Bundled native binary (`server/bin/...`)
-3. Python server (`server/lsp_server.py`)
-
-### Classic Packaging
-
-```bash
-npm install -g vsce
-cd packages/logos-vscode
-vsce package
-```
-
-This produces `logos-lang-1.0.0.vsix`.
-
-## Install from VSIX
-
-- In VS Code: Extensions view → `...` → **Install from VSIX...** → select the generated `.vsix`.
+`npm run test:unit` needs only Node; `npm run test:extension-host` downloads and starts VS Code.

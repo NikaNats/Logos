@@ -77,6 +77,21 @@ Types: `HolyInt`, `HolyFloat`, `Text`, `Bool`, `Procession` (list, `[1] + [2]`),
 
 Standard library, imported with `std:`: `genesis` (time, environment, files), `numeri` (math), `psalms` (text: split, join, upper, trim…), `processions` (span, sort, map, filter, fold), `diptychs` (keys, values, get_or…), `canon` (legacy typed helpers). See the [API reference](docs/CANON_API_REFERENCE.md).
 
+## Errors
+
+An error shows where it happened and, when Logos can tell what was meant, how to mend it:
+
+```console
+$ logos rule.lg
+☨ FATAL ERROR ☨
+rule.lg:2:10: Heresy: Unknown spirit 'prayrs'
+  2 | proclaim prayrs;
+    |          ^^^^^^
+  Counsel: did you mean 'prayers'?
+```
+
+Words from other languages are recognised too: `while` gets the counsel "in Logos, 'while' is written: chant condition { … } amen".
+
 ## Security defaults
 
 Programs are sandboxed by default:
@@ -98,7 +113,9 @@ logos program.lg --allow-func m:cos                          # allow one functio
 
 ## Editor support
 
-`packages/logos-vscode` is a VS Code extension with syntax highlighting, diagnostics, semantic tokens and inlay type hints. To try it, run `npm ci && npm run compile` there and press F5 in VS Code.
+`packages/logos-vscode` is a VS Code extension: errors as you type, quick fixes, completion, hover, go to definition and a Run button. Build it with `npm ci && npm run package` there (needs Node and uv), then use **Install from VSIX…** in VS Code.
+
+Other editors can start the same language server over stdio: `pip install "logos-lang[lsp] @ git+https://github.com/NikaNats/Logos"`, then `python -m logos_lang.lsp`.
 
 ## Development
 

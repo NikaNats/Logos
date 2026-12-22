@@ -83,8 +83,18 @@ jobs:
           cache: npm
           cache-dependency-path: packages/logos-vscode/package-lock.json
 
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
       - name: Install
         run: npm ci
 
-      - name: Compile and unit-test the language server
+      - name: Compile and unit-test
         run: npm run test:unit
+
+      - name: Package with the bundled language server
+        run: npm run package
+
+      - name: Run the extension in VS Code
+        run: xvfb-run -a npm run test:extension-host

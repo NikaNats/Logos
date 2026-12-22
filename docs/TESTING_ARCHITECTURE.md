@@ -20,6 +20,9 @@ This document maps production-hardening test domains to concrete suites in this 
   - `otherwise discern` chains and optional `otherwise`, under both engines.
   - Alias member calls (`Numeri.max(...)`), call chaining and member-call error paths.
   - `parse_source` syntax errors: location, readable expectations, missing-`;` hint.
+- File: `tests/test_error_messages.py`
+- Coverage: counsel for misspelt and foreign words, canon names, unclosed blocks and wrong
+  calls on both engines; syntax fixes that really mend the source; the CLI's source excerpt.
 
 ### 1.2) Lexical scoping and closures
 
@@ -60,20 +63,18 @@ This document maps production-hardening test domains to concrete suites in this 
 ## 4) End-to-End LSP Verification
 
 - Files:
-  - `tests/test_lsp.py` (semantic engine checks)
-  - `tests/test_lsp_jsonrpc.py` (real JSON-RPC over stdio)
+  - `tests/test_lsp.py` (analysis, without the protocol)
+  - `tests/test_lsp_jsonrpc.py` (real JSON-RPC over stdio, started through the extension's
+    `packages/logos-vscode/server/launch.py`)
 - Coverage:
-  - `initialize`/`didOpen`/`didChange` lifecycle with `textDocument/publishDiagnostics` assertions.
-  - pygls API compatibility for workspace/document and diagnostics publication in
-    `packages/logos-vscode/server/lsp_server.py`.
-- Extension host:
-  - `packages/logos-vscode/src/test/**` with `@vscode/test-electron` harness.
-  - Run with `npm run test:extension-host` in `packages/logos-vscode`.
-
-- TypeScript server unit tests:
-  - `packages/logos-vscode/src/test/unit/analysis.test.ts` covers diagnostics ranges, `#`/`//`
-    comments, semantic tokens and inlay hints from `src/analysis.ts` in plain Node.
-  - Run with `npm run test:unit` in `packages/logos-vscode`.
+  - Every kind of problem, and programs that must have none (`examples/`, `programs/`, the canon).
+  - Soundness: an error reported for a generated straight-line program is always raised when
+    the interpreter runs it.
+  - Imports (names, icons, cycles, broken files, unsaved copies), tokens, hints, hover,
+    completion, quick fixes, navigation, UTF-16 positions.
+- Extension:
+  - `npm run test:unit` in `packages/logos-vscode`: finding a suitable Python, in plain Node.
+  - `npm run test:extension-host`: activation and diagnostics inside a real VS Code.
 
 ## 5) Advanced Sandbox Penetration
 
