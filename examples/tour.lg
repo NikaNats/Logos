@@ -1,0 +1,30 @@
+tradition "std:numeri";
+
+icon Monk { name: Text; prayers: HolyInt; } amen
+
+mystery pray(monk: Monk, times: HolyInt) -> HolyInt {
+    inscribe i: HolyInt = 0;
+    chant i < times {
+        amend monk.prayers = monk.prayers + 1;
+        amend i = i + 1;
+    } amen
+    offer monk.prayers;
+} amen
+
+inscribe paisios = write Monk { name = "Paisios", prayers = 0 };
+inscribe total: HolyInt = pray(paisios, 3);
+proclaim intone "{paisios.name} prayed {total} times.";
+
+discern (is_even(total)) {
+    proclaim "An even rule.";
+} otherwise discern (total > 1 and not (total is 9)) {
+    proclaim "An odd rule.";
+} otherwise {
+    proclaim "A single prayer.";
+} amen
+
+vigil {
+    proclaim 1 / 0;
+} confess sin {
+    proclaim "Recovered: " + sin;
+} amen

@@ -151,3 +151,9 @@ dmypy.json
 .ruff_cache/
 # Claude Code (personal overrides)
 .claude/settings.local.json
+
+# Local design exports. The selected originals live in docs/brand/.
+/brand/
+/brand-v2/
+/Logos-brand.zip
+/Logos-brand-v2.zip

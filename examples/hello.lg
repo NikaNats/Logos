@@ -1,0 +1,5 @@
+mystery greet(name: Text) -> Text {
+    offer intone "Peace be with you, {name}!";
+} amen
+
+proclaim greet("world");

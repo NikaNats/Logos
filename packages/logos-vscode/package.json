@@ -1,6 +1,7 @@
 {
     "name": "logos-lang",
     "displayName": "Logos (Orthodox)",
+    "icon": "icon.png",
     "description": "Liturgical programming language support for Logos (.lg)",
     "version": "1.2.0",
     "publisher": "Theophilus",
