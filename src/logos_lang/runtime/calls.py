@@ -172,18 +172,20 @@ class Calls(Aggregates):
 
     def _call_value(self, spirit: Any, args: List[Any], func_name: str) -> Any:
         """Invoke any callable Logos value; ``func_name`` is used only in messages."""
-        owner = spirit.owner if isinstance(spirit, UserFunction) else None
+        is_mystery = isinstance(spirit, UserFunction)
+        owner = spirit.owner if is_mystery else None
         if owner is not None and owner is not self:
             # Defined in another interpreter (a closure returned by a module, or a main-
             # program function passed into one): run it against its own globals.
             module = owner.module_manager._modules.get(owner._current_file)
             defines_it = module is not None and module.interpreter is owner
             if module is not None and defines_it:
-                spirit = ModuleFunction(spirit, owner, module.exports)
-            else:
-                return owner._call_value(spirit, args, func_name)
+                return self._invoke_module_function(
+                    ModuleFunction(spirit, owner, module.exports), args
+                )
+            return owner._call_value(spirit, args, func_name)
 
-        if isinstance(spirit, ModuleFunction):
+        if not is_mystery and isinstance(spirit, ModuleFunction):
             return self._invoke_module_function(spirit, args)
 
         if self._recursion_depth > self._max_recursion:
@@ -191,7 +193,7 @@ class Calls(Aggregates):
 
         self._recursion_depth += 1
         try:
-            if isinstance(spirit, UserFunction):
+            if is_mystery:
                 return self._invoke_user_function(spirit, args)
             if isinstance(spirit, ForeignFunction):
                 return self._invoke_foreign_function(spirit, args)
@@ -287,9 +289,10 @@ class Calls(Aggregates):
                 else:
                     res_val = result
 
-                if current_func.return_type:
+                declared = current_func.return_type
+                if declared and EXACT_HOST_TYPES.get(declared) is not type(res_val):
                     self._enforce_value_type(
-                        res_val, current_func.return_type, context=f"{current_func.name} return"
+                        res_val, declared, context=f"{current_func.name} return"
                     )
                 for return_type, owner_name in pending_returns.items():
                     self._enforce_value_type(res_val, return_type, context=f"{owner_name} return")

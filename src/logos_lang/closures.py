@@ -506,6 +506,18 @@ class ClosureCompiler:
 
     # --- Expressions ---
 
+    def _constant(self, node: Any) -> Any:
+        """The value of a number or text written in place, else None."""
+        rule = getattr(node, "data", None)
+        if rule == "atom" and len(node.children) == 1:
+            return self._constant(node.children[0])
+        if rule in ("number", "string"):
+            try:
+                return self._compile(node)()
+            except LogosError:  # a number too long to read fails when it runs, not before
+                return None
+        return None
+
     def _c_atom(self, node: Any) -> Thunk:
         return self._compile(node.children[0]) if node.children else lambda: None
 
@@ -546,7 +558,10 @@ class ClosureCompiler:
         unknown = self._located(node, scope.get)
 
         def var() -> Any:
-            for frame in reversed(scope.stack):
+            frames = scope.stack
+            if frames and name in (innermost := frames[-1]):
+                return innermost[name]
+            for frame in reversed(frames):
                 if name in frame:
                     return frame[name]
             if name in global_values:
@@ -633,6 +648,18 @@ class ClosureCompiler:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         apply, safe = _SAFE_BINARY[op]
         checked = self._located(node, self._interp._eval_binary_op)
+        constant = self._constant(node.children[1])
+        if type(constant) in safe:
+            # `i + 1`, `n < 2`: the right side needs neither a call nor a type check.
+            constant_kind = type(constant)
+
+            def binary_constant() -> Any:
+                a = left()
+                if type(a) is constant_kind:
+                    return apply(a, constant)
+                return checked(op, a, constant)
+
+            return binary_constant
 
         def binary() -> Any:
             a = left()
@@ -662,6 +689,14 @@ class ClosureCompiler:
     def _c_mod(self, node: Any) -> Thunk:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         checked = self._located(node, self._interp._eval_binary_op)
+        constant = self._constant(node.children[1])
+        if type(constant) is int and constant:
+
+            def mod_constant() -> Any:
+                a = left()
+                return a % constant if type(a) is int else checked("mod", a, constant)
+
+            return mod_constant
 
         def mod() -> Any:
             a = left()
@@ -685,6 +720,17 @@ class ClosureCompiler:
     def _equality(self, node: Any) -> Thunk:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         values_equal = TypeCanon.values_equal
+        constant = self._constant(node.children[1])
+        if type(constant) in _SCALARS:
+            constant_kind = type(constant)
+
+            def equal_constant() -> bool:
+                a = left()
+                if type(a) is constant_kind:
+                    return bool(a == constant)
+                return values_equal(a, constant)
+
+            return equal_constant
 
         def equal() -> bool:
             a = left()
