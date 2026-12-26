@@ -3,8 +3,8 @@
 from typing import Any, Dict, Optional
 
 from ..exceptions import LogosError
-from ..lexicon import counsel_for_type, did_you_mean
-from ..types import EXACT_HOST_TYPES, TypeCanon
+from ..lexicon import counsel_for_mismatch, counsel_for_type, did_you_mean
+from ..types import EXACT_HOST_TYPES, TypeCanon, brief_text
 from .state import RuntimeState
 
 
@@ -71,5 +71,6 @@ class TypeEnforcement(RuntimeState):
         actual_type = TypeCanon.get_type_of_value(value)
         if not TypeCanon.are_compatible(type_name, actual_type):
             raise LogosError(
-                f"Canon Error: Type mismatch for '{context}': expected {type_name}, got {actual_type} ({value})."
+                f"Canon Error: Type mismatch for '{context}': expected {type_name}, got {actual_type} ({brief_text(value)}).",
+                hint=counsel_for_mismatch(type_name, actual_type),
             )

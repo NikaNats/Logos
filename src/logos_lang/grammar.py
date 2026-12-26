@@ -1,8 +1,14 @@
+import hashlib
+import io
+import unicodedata
+import zlib
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from lark import Lark, Token, Tree
+from lark import __version__ as lark_version
 from lark.exceptions import UnexpectedCharacters, UnexpectedEOF, UnexpectedInput, UnexpectedToken
 
 from .exceptions import LogosError
@@ -114,7 +120,8 @@ LOGOS_GRAMMAR = r"""
     assign_list: assign ("," assign)* ","?
     assign: NAME "=" expr
 
-    NAME: /[a-zA-Z_]\w*/
+    // Any script. The ranges are combining marks (accents, the Slavonic titlo), which \w omits.
+    NAME: /[^\W\d][\w\u0300-\u036f\u0483-\u0487]*/
     STRING: /"([^"\\\n]|\\.)*"/
     NUMBER: /\d+(\.\d+)?/
 
@@ -124,12 +131,43 @@ LOGOS_GRAMMAR = r"""
     %ignore /\/\/.*/
 """
 
-def create_parser(start: str = "start") -> Lark:
-    """Build the canonical LALR parser.
+# Parse tables for LOGOS_GRAMMAR, built ahead of time by scripts/build_parser_tables.py:
+# deriving them takes longer than the rest of a short program's run. The first line names the
+# grammar and Lark version they belong to; tables that do not match are ignored.
+PARSER_TABLES = Path(__file__).with_name("parser_tables.bin")
+_STARTS = ["start", "statement", "expr"]
 
-    ``propagate_positions`` is required so runtime errors can report line/column.
-    """
-    return Lark(LOGOS_GRAMMAR, parser="lalr", start=start, propagate_positions=True)
+
+def parser_tables_key() -> bytes:
+    digest = hashlib.sha256(LOGOS_GRAMMAR.encode()).hexdigest()
+    return f"{digest} lark-{lark_version}".encode()
+
+
+def build_parser() -> Lark:
+    """Derive the parser from the grammar, for every start rule in use."""
+    # ``propagate_positions`` is required so runtime errors can report line/column.
+    return Lark(LOGOS_GRAMMAR, parser="lalr", start=_STARTS, propagate_positions=True)
+
+
+def _load_parser() -> Lark:
+    try:
+        key, _, packed = PARSER_TABLES.read_bytes().partition(b"\n")
+        if key == parser_tables_key():
+            return Lark.load(io.BytesIO(zlib.decompress(packed)))
+    except Exception:  # missing or damaged tables only cost time
+        pass
+    return build_parser()
+
+
+def create_parser(start: str = "start") -> Lark:
+    """The canonical LALR parser. ``parse`` begins at the rule ``start``."""
+    if start not in _STARTS:
+        raise ValueError(f"start must be one of {', '.join(_STARTS)}, not {start!r}")
+    parser = _load_parser()
+    # Lark has no public way to pick a default among several start rules.
+    frontend: Any = parser.parser
+    frontend.parser_conf.start = [start]
+    return parser
 
 
 @dataclass(frozen=True)
@@ -147,6 +185,8 @@ class LogosSyntaxError(LogosError):
     """A program that the grammar rejects, reported at the offending line and column."""
 
     fix: SourceFix | None = None
+    # The source is a sound beginning that stops too soon; more text could complete it.
+    incomplete: bool = False
 
 
 # Terminals Lark names after their shape rather than their text.
@@ -379,6 +419,7 @@ def _syntax_error(
     if isinstance(line, int) and line < 0:
         line = column = None
     at_end = isinstance(err, UnexpectedToken) and err.token.type == "$END"
+    here_ended = at_end or isinstance(err, UnexpectedEOF)
     hint, mend = _syntax_counsel(
         source, None if at_end else line, None if at_end else column, expected
     )
@@ -390,6 +431,7 @@ def _syntax_error(
         source_file=source_file,
         hint=hint,
     )
+    error.incomplete = here_ended
     # A misspelt or foreign word explains more than the ';' that is missing after it.
     error.fix = mend or (fix if hint is None else None)
     return error
@@ -524,6 +566,14 @@ def expand_intonations(tree: Any, source_file: str | None = None) -> None:
             _expand_intonation(node, source_file)
 
 
+def _compose_names(tree: Tree[Any]) -> None:
+    """Make names equal however their accents were typed (one character, or letter + mark)."""
+    for node in tree.iter_subtrees():
+        for i, child in enumerate(node.children):
+            if isinstance(child, Token) and child.type == "NAME":
+                node.children[i] = child.update(value=unicodedata.normalize("NFC", child))
+
+
 def parse_source(source: str, start: str = "start", source_file: str | None = None) -> Tree[Any]:
     """Parse Logos source, turning Lark's errors into a located ``LogosSyntaxError``.
 
@@ -536,5 +586,7 @@ def parse_source(source: str, start: str = "start", source_file: str | None = No
     except UnexpectedInput as err:
         raise _syntax_error(parser, err, source_file, source) from None
     expand_intonations(tree, source_file)
+    if not unicodedata.is_normalized("NFC", source):
+        _compose_names(tree)
     check_loop_control(tree, source_file)
     return tree

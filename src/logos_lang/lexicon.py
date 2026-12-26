@@ -392,6 +392,18 @@ def counsel_for_operation(op: str, left: str, right: str) -> str | None:
     return None
 
 
+def counsel_for_mismatch(declared: str, actual: str) -> str | None:
+    """Counsel for a value whose type is not the declared one."""
+    if declared in ("HolyInt", "Int") and actual == "HolyFloat":
+        return (
+            "'/' always gives a HolyFloat; for a whole number use quotient(a, b) "
+            'from tradition "std:numeri"'
+        )
+    if declared in ("Text", "String"):
+        return "make Text of it first: (transfigure value into Text)"
+    return None
+
+
 class Lexeme(NamedTuple):
     """A token found without the parser, for source the grammar rejects. 1-based position."""
 
@@ -405,7 +417,7 @@ _LEXEME = re.compile(
     r"""(?P<comment>\#.*|//.*)
       | (?P<string>"(?:[^"\\\n]|\\.)*")
       | (?P<number>\d+(?:\.\d+)?)
-      | (?P<name>[A-Za-z_]\w*)
+      | (?P<name>[^\W\d][\w\u0300-\u036f\u0483-\u0487]*)
       | (?P<op>->|<=|>=|[^\s])""",
     re.VERBOSE,
 )

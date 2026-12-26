@@ -49,12 +49,6 @@ class FFIManager:
         }
 
     def _ensure_ffi_runtime_policy(self) -> None:
-        if self.security.ffi_backend != "ctypes":
-            raise SecurityError(
-                "Security Violation: Raw ctypes FFI is disabled for this backend policy. "
-                "Use a memory-safe Rust/WASM bridge for Apocrypha in hardened mode."
-            )
-
         if self.security.require_os_sandbox_for_ffi and not self._is_os_sandbox_attested():
             raise SecurityError(
                 "Security Violation: FFI requires OS-level sandbox attestation "

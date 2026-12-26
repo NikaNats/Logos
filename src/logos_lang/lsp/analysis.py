@@ -33,6 +33,8 @@ from ..lexicon import (
     counsel_for_name,
     counsel_for_operation,
     counsel_for_type,
+    is_icon_name,
+    is_mystery_name,
     lexemes,
 )
 from ..modules import BUNDLED_LIB_DIR, _counsel_for_path, _resolve_import_path
@@ -673,7 +675,7 @@ class _Walker:
 
     def _do_mystery_def(self, node: Any) -> None:
         name = node.children[0]
-        if not (str(name).islower() and str(name)[0].isalpha()):
+        if not is_mystery_name(str(name)):
             lowered = "".join(f"_{c.lower()}" if c.isupper() else c for c in str(name)).strip("_")
             self._problem(
                 name,
@@ -765,7 +767,7 @@ class _Walker:
                 name,
                 f"Canon Error: '{name}' is a built-in type and cannot be declared as an icon.",
             )
-        elif not str(name)[0].isupper():
+        elif not is_icon_name(str(name)):
             proper = str(name)[0].upper() + str(name)[1:]
             self._problem(
                 name,

@@ -6,23 +6,15 @@ from ..exceptions import LogosError
 from ..grammar import expand_intonations
 from ..intonation import render
 from ..lexicon import OPERATOR_SYMBOLS, counsel_for_operation
-from ..types import Diptych, TypeCanon, logos_repr, unescape_string
+from ..types import TypeCanon, brief_text, display_text, guard_length, unescape_string
 from .state import RuntimeState
 
 
 class Operators(RuntimeState):
     @staticmethod
     def _format_value(val: Any) -> str:
-        """Top-level ``proclaim`` text: Text prints raw, while Processions and Diptychs use
-        the same Logos rendering at every depth (``[Verily, "x"]``, never Python's
-        ``[True, 'x']``)."""
-        if val is True:
-            return "Verily"
-        if val is False:
-            return "Nay"
-        if isinstance(val, (list, Diptych)):
-            return logos_repr(val)
-        return str(val)
+        """The one rendering behind ``proclaim``, ``intone`` and casts to Text."""
+        return display_text(val)
 
     def number(self, tree: Any) -> int | float:
         s = str(tree.children[0])
@@ -38,7 +30,12 @@ class Operators(RuntimeState):
         return self.intonation(tree)
 
     def intonation(self, tree: Any) -> str:
-        return "".join(self.visit(part) for part in tree.children)
+        return self._join_intoned([self.visit(part) for part in tree.children])
+
+    @staticmethod
+    def _join_intoned(parts: list[str]) -> str:
+        guard_length(sum(map(len, parts)))
+        return "".join(parts)
 
     def intoned(self, tree: Any) -> str:
         return self._intone_value(self.visit(tree.children[0]), str(tree.children[1]))
@@ -74,6 +71,8 @@ class Operators(RuntimeState):
     @staticmethod
     def _apply_binary_op(op: str, left_val: Any, right_val: Any) -> Any:
         if op in ("add", "+"):
+            if isinstance(left_val, (str, list)):
+                guard_length(len(left_val) + len(right_val))
             return left_val + right_val
         if op in ("sub", "-"):
             return left_val - right_val
@@ -138,7 +137,7 @@ class Operators(RuntimeState):
         if not isinstance(value, bool):
             actual = TypeCanon.get_type_of_value(value)
             raise LogosError(
-                f"Canon Error: '{operator}' expects Bool operands, got {actual} ({value})."
+                f"Canon Error: '{operator}' expects Bool operands, got {actual} ({brief_text(value)})."
             )
         return value
 
@@ -171,15 +170,19 @@ class Operators(RuntimeState):
             try:
                 return int(val)
             except (ValueError, TypeError, OverflowError) as exc:
-                raise LogosError(f"Canon Error: Cannot transfigure {val} into {target}.") from exc
+                raise LogosError(
+                    f"Canon Error: Cannot transfigure {brief_text(val)} into {target}."
+                ) from exc
         if target in ("HolyFloat", "Float", "Double"):
             try:
                 return float(val)
             except (ValueError, TypeError, OverflowError) as exc:
-                raise LogosError(f"Canon Error: Cannot transfigure {val} into {target}.") from exc
+                raise LogosError(
+                    f"Canon Error: Cannot transfigure {brief_text(val)} into {target}."
+                ) from exc
         if target in ("Text", "String"):
             try:
-                return str(val)
+                return display_text(val)
             except ValueError as exc:  # e.g. an int beyond Python's digit limit
                 raise LogosError(f"Canon Error: Cannot transfigure value into {target}: {exc}") from exc
         if target in ("Bool", "Verily", "Nay"):

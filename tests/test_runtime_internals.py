@@ -155,18 +155,6 @@ class RuntimeInternalsTests(unittest.TestCase):
             if prev is not None:
                 os.environ[sec.sandbox_attestation_env] = prev
 
-    def test_load_library_blocks_non_ctypes_backend_policy(self) -> None:
-        sec = logos_lang.SecurityContext(
-            allow_ffi=True,
-            whitelist={"c": set()},
-            allow_unsafe_pointers=True,
-            ffi_backend="wasm",
-        )
-        ffi = logos_lang.FFIManager(sec)
-
-        with self.assertRaises(logos_lang.SecurityError):
-            ffi.load_library("c")
-
     def test_ffi_load_library_error_path(self) -> None:
         ffi = self._make_ffi()
         with self.assertRaises(logos_lang.LogosError):

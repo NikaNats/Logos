@@ -40,7 +40,7 @@ _SCALARS = frozenset({int, float, str, bool})
 # Operators that cannot fail when both operands have the same one of these exact types
 # (`bool` is a different type from `int` here). Division and modulo have their own closures.
 _SAFE_BINARY: Dict[str, tuple[Callable[[Any, Any], Any], frozenset[type]]] = {
-    "add": (operator.add, frozenset({int, float, str})),
+    "add": (operator.add, _NUMBERS),
     "sub": (operator.sub, _NUMBERS),
     "mul": (operator.mul, _NUMBERS),
     "lt": (operator.lt, _NUMBERS),
@@ -380,7 +380,7 @@ class ClosureCompiler:
         def vigil() -> Any:
             try:
                 return attempt()
-            except SecurityError:
+            except (SecurityError, MemoryError):
                 raise  # terminal, as in LogosInterpreter.vigil
             except Exception as exc:
                 interp._push_block_scope()
@@ -525,7 +525,8 @@ class ClosureCompiler:
             self._intoned(part) if part.data == "intoned" else self._compile(part)
             for part in node.children
         ]
-        return self._located(node, lambda: "".join([part() for part in parts]))
+        join = self._interp._join_intoned
+        return self._located(node, lambda: join([part() for part in parts]))
 
     def _intoned(self, node: Any) -> Thunk:
         value, spec = self._compile(node.children[0]), str(node.children[1])

@@ -369,7 +369,6 @@ wheels = [
 
 [[package]]
 name = "logos-lang"
-version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "lark" },

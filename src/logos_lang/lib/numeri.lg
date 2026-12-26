@@ -56,3 +56,8 @@ mystery factorial(n) {
         offer res;
     } amen
 } amen
+
+mystery quotient(a: HolyInt, b: HolyInt) -> HolyInt {
+    // Whole division, rounding down, so a is quotient(a, b) * b + a % b.
+    offer __quotient(a, b);
+} amen

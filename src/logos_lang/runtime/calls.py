@@ -177,7 +177,8 @@ class Calls(Aggregates):
             # Defined in another interpreter (a closure returned by a module, or a main-
             # program function passed into one): run it against its own globals.
             module = owner.module_manager._modules.get(owner._current_file)
-            if module is not None and module.interpreter is owner:
+            defines_it = module is not None and module.interpreter is owner
+            if module is not None and defines_it:
                 spirit = ModuleFunction(spirit, owner, module.exports)
             else:
                 return owner._call_value(spirit, args, func_name)
@@ -293,6 +294,9 @@ class Calls(Aggregates):
                 for return_type, owner_name in pending_returns.items():
                     self._enforce_value_type(res_val, return_type, context=f"{owner_name} return")
                 return res_val
+        except LogosError as exc:
+            exc.leave(current_func.name)
+            raise
         finally:
             self.scope.stack = saved_frames
             self._type_stack = saved_types

@@ -4,6 +4,7 @@ from pathlib import PurePath
 from typing import IO, TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from .exceptions import LogosError, LogosExit, SecurityError
+from .types import display_text, guard_length
 
 if TYPE_CHECKING:
     from .models import SecurityContext
@@ -109,6 +110,13 @@ def _diptych(value: Any, mystery: str) -> dict[Any, Any]:
     return value
 
 
+def _quotient(a: Any, b: Any) -> int:
+    dividend, divisor = _int(a, "quotient"), _int(b, "quotient")
+    if divisor == 0:
+        raise LogosError("Anathema: Division by zero.")
+    return dividend // divisor
+
+
 def _span(start: Any, end: Any) -> list[int]:
     first, last = _int(start, "span"), _int(end, "span")
     if last - first > MAX_SPAN:
@@ -140,14 +148,18 @@ def _join(items: Any, separator: Any) -> str:
     values = _procession(items, "join")
     for value in values:
         _text(value, "join")
-    return _text(separator, "join").join(values)
+    glue = _text(separator, "join")
+    guard_length(sum(map(len, values)) + len(glue) * len(values))
+    return glue.join(values)
 
 
 def _replace(text: Any, old: Any, new: Any) -> str:
     target = _text(old, "replace")
     if not target:
         raise LogosError("Canon Error: replace needs a non-empty text to find.")
-    return _text(text, "replace").replace(target, _text(new, "replace"))
+    source, fresh = _text(text, "replace"), _text(new, "replace")
+    guard_length(len(source) + source.count(target) * (len(fresh) - len(target)))
+    return source.replace(target, fresh)
 
 
 def _key(key: Any, mystery: str) -> Any:
@@ -246,7 +258,8 @@ class StdLib:
         scope.register_builtin("adorn", self._append)
         scope.register_builtin("extract", self._extract)
         scope.register_builtin("purge", self._purge)
-        scope.register_builtin("__sys_str", str)
+        scope.register_builtin("__sys_str", lambda value: display_text(value))
+        scope.register_builtin("__quotient", _quotient)
         # Collections and text (wrapped by std:processions, std:diptychs, std:psalms).
         scope.register_builtin("__span", _span)
         scope.register_builtin("__sort", _sort)
@@ -420,7 +433,7 @@ class StdLib:
     def _write(self, fd: int, content: str) -> bool:
         f = self._fds.get(_whole(fd, "write_line"))
         if f:
-            f.write(str(content))
+            f.write(display_text(content))
             f.flush()
             return True
         return False
@@ -434,7 +447,7 @@ class StdLib:
 
     @staticmethod
     def _passage(text: Any, start: int, length: int) -> str:
-        s = str(text)
+        s = display_text(text)
         i = _whole(start, "passage")
         n = _whole(length, "passage")
         if n <= 0:

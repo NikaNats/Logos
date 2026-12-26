@@ -1,11 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Set
-
-FFI_BACKEND_CTYPES: Literal["ctypes"] = "ctypes"
-FFI_BACKEND_RUST: Literal["rust"] = "rust"
-FFI_BACKEND_WASM: Literal["wasm"] = "wasm"
-FFI_BACKEND = Literal["ctypes", "rust", "wasm"]
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 if TYPE_CHECKING:
     from .runtime.calls import Calls
@@ -17,7 +12,6 @@ class SecurityContext:
     whitelist: Dict[str, Set[str]] = field(default_factory=dict)
     allow_unsafe_pointers: bool = False
     allow_inferred_ffi_signatures: bool = False
-    ffi_backend: FFI_BACKEND = FFI_BACKEND_CTYPES
     require_os_sandbox_for_ffi: bool = False
     sandbox_attestation_env: str = "LOGOS_OS_SANDBOX"
     # Extra directories `tradition` imports may resolve into, beyond the program's own
@@ -58,7 +52,6 @@ class SecurityContext:
             allow_ffi=False,
             allow_unsafe_pointers=False,
             allow_inferred_ffi_signatures=False,
-            ffi_backend=FFI_BACKEND_CTYPES,
             require_os_sandbox_for_ffi=False,
         )
 
@@ -76,7 +69,6 @@ class SecurityContext:
             },
             allow_unsafe_pointers=False,
             allow_inferred_ffi_signatures=False,
-            ffi_backend=FFI_BACKEND_CTYPES,
             require_os_sandbox_for_ffi=False,
         )
 
@@ -86,7 +78,6 @@ class SecurityContext:
             allow_ffi=False,
             allow_unsafe_pointers=False,
             allow_inferred_ffi_signatures=False,
-            ffi_backend=FFI_BACKEND_WASM,
             require_os_sandbox_for_ffi=True,
         )
 
@@ -174,8 +165,11 @@ DISMISS = LoopSignal("dismiss")
 AGAIN = LoopSignal("again")
 
 
-@dataclass
+@dataclass(repr=False)
 class ForeignFunction:
     func: Any
     restype: Any
     argtypes: List[Any]
+
+    def __repr__(self) -> str:
+        return f"<apocrypha {getattr(self.func, '__name__', '')}>"

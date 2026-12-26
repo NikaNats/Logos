@@ -11,7 +11,7 @@ from lark import Tree
 
 from .bytecode import BytecodeCompiler, BytecodeProgram, BytecodeUnsupported, BytecodeVM
 from .closures import ClosureCompiler
-from .exceptions import LogosError, SecurityError
+from .exceptions import OUT_OF_MEMORY, LogosError, SecurityError
 from .ffi import FFIManager
 from .grammar import check_loop_control, expand_intonations
 from .interfaces import ConsoleIO, IOHandler, _resolve_print
@@ -96,9 +96,9 @@ class LogosInterpreter(Calls, Operators):
 
         self.stdlib.register_into(self.scope)
         self._builtin_snapshot: Dict[str, Any] = dict(self.scope.globals)
-        for value in self._builtin_snapshot.values():
+        for name, value in self._builtin_snapshot.items():
             if callable(value):
-                HOST_BUILTINS.add(value)
+                HOST_BUILTINS.setdefault(value, name)
         self._recursion_depth = 0
         self._max_recursion = _env_int(
             "LOGOS_MAX_RECURSION", _DEFAULT_MAX_RECURSION, 1, _MAX_RECURSION_CEILING
@@ -145,6 +145,8 @@ class LogosInterpreter(Calls, Operators):
             except (LogosError, SecurityError) as exc:
                 exc.attach_location(None, None, self._current_file)
                 raise
+            except MemoryError:
+                raise SecurityError(OUT_OF_MEMORY, source_file=self._current_file) from None
             except Exception as exc:
                 raise LogosError(
                     f"Anathema: Unhandled host exception was trapped: {type(exc).__name__}: {exc}",
@@ -330,9 +332,9 @@ class LogosInterpreter(Calls, Operators):
         try_blk, err_var, catch_blk = tree.children
         try:
             return self.visit(try_blk)
-        except SecurityError:
-            # Sandbox violations are terminal: scripts must not be able to catch and
-            # probe policy boundaries.
+        except (SecurityError, MemoryError):
+            # Terminal: scripts must not be able to catch and probe policy boundaries, nor
+            # keep running once the host is out of memory.
             raise
         except Exception as e:
             # The confess variable is a fresh, untyped local of the confess block. Binding it

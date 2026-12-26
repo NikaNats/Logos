@@ -164,7 +164,7 @@ class CliReportTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch.object(sys, "argv", ["logos", str(script)]),
-                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(out),
                 self.assertRaises(SystemExit) as halted,
             ):
                 cli.main()
@@ -191,7 +191,7 @@ class CliReportTests(unittest.TestCase):
             console = io.TextIOWrapper(raw, encoding="ascii")
             with (
                 mock.patch.object(sys, "argv", ["logos", str(script)]),
-                mock.patch.object(sys, "stdout", console),
+                mock.patch.object(sys, "stderr", console),
                 self.assertRaises(SystemExit),
             ):
                 cli.main()
