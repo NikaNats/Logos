@@ -1,0 +1,20 @@
+// Asks for a name and a number, and asks again until it is given a number.
+
+inscribe name = supplicate "What is your name? ";
+proclaim intone "Peace, {name}.";
+
+inscribe miles = 0;
+chant miles is 0 {
+    vigil {
+        amend miles = transfigure (supplicate "How many miles today? ") into HolyInt;
+    } confess fault {
+        proclaim fault;
+    } amen
+} amen
+
+litany mile in [10, 20, 30] {
+    discern (miles < mile) {
+        proclaim intone "{mile - miles} more to reach {mile}.";
+        dismiss;
+    } amen
+} amen

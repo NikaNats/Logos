@@ -1,0 +1,17 @@
+// The date of Orthodox Pascha, for the years 1900 to 2099.
+// Meeus's rule gives the Julian date; it is shown 13 days on.
+
+mystery pascha(year: HolyInt) -> Text {
+    inscribe moon = (19 * (year % 19) + 15) % 30;
+    inscribe sunday = (2 * (year % 4) + 4 * (year % 7) - moon + 34) % 7;
+
+    inscribe day = moon + sunday + 4;    // days after 31 March
+    discern (day > 30) {
+        offer intone "{day - 30} May {year}";
+    } amen
+    offer intone "{day} April {year}";
+} amen
+
+litany year in [2025, 2026, 2027, 2028] {
+    proclaim intone "Pascha falls on {pascha(year)}";
+} amen

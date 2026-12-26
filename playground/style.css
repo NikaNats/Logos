@@ -1,0 +1,96 @@
+/* A service book: what is said is printed in ink, what is to be done in rubric red.
+   The program is set the same way, so the two colours below are the only ones there. */
+:root {
+  --ink: #241d2a;
+  --rubric: #bd3824;
+  --faded: #6c6374;
+  --leaf: #ffffff;
+  --table: #dcd8e3;
+  --fold: #c5bfcf;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #fff8eb;
+    --rubric: #ff8266;
+    --faded: #b0a6ba;
+    --leaf: #2c2433;
+    --table: #17121c;
+    --fold: #493e54;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem clamp(0.75rem, 3vw, 2.5rem) 2rem;
+  background: var(--table);
+  color: var(--ink);
+  font: 1.0625rem/1.55 var(--serif);
+}
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--rubric); outline-offset: 2px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem; margin-bottom: 1.25rem; }
+header img { display: block; }
+
+/* Two facing pages, joined at the fold. */
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
+.leaf { display: flex; flex-direction: column; min-width: 0; min-height: 34rem; background: var(--leaf); }
+.leaf:first-child { border-radius: 6px 0 0 6px; }
+.leaf:last-child { border-radius: 0 6px 6px 0; border-left: 1px solid var(--fold); }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; min-height: 4.25rem; padding: 0.75rem 1.5rem; }
+#status { color: var(--faded); }
+#status.failed { color: var(--rubric); }
+.tools label { margin-right: auto; }
+select, button, #answers { font: inherit; color: inherit; background: transparent; border: 1px solid var(--fold); border-radius: 4px; }
+select { padding: 0.25rem 0.4rem; margin-left: 0.35rem; max-width: 15rem; background: var(--leaf); }
+button { padding: 0.3rem 1rem; cursor: pointer; }
+button:hover:enabled { border-color: currentColor; }
+button:disabled { opacity: 0.5; cursor: default; }
+.chief { min-width: 5.5rem; background: var(--rubric); border-color: var(--rubric); color: var(--leaf); font-weight: 600; }
+
+/* The textarea is typed in; the <pre> beneath it shows the same text in colour. */
+.editor { position: relative; flex: 1; min-height: 20rem; }
+#ink, #code {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  padding: 0.5rem 1.5rem 1.5rem; border: 0;
+  font: 0.9375rem/1.65 var(--mono); font-variant-ligatures: none; tab-size: 4; white-space: pre;
+}
+#ink { overflow: hidden; pointer-events: none; }
+#code { overflow: auto; resize: none; background: transparent; color: transparent; caret-color: var(--ink); }
+#code:focus-visible { outline-width: 1px; outline-offset: -1px; }
+#code::selection { background: color-mix(in srgb, var(--rubric) 25%, transparent); }
+.rubric { color: var(--rubric); }
+.note { color: var(--faded); }
+
+details { padding: 0.75rem 1.5rem; border-top: 1px solid var(--fold); }
+summary { cursor: pointer; }
+code { font: 0.9em var(--mono); }
+#answers { display: block; width: 100%; margin-top: 0.4rem; padding: 0.4rem 0.6rem; font: 0.9375rem/1.5 var(--mono); }
+
+#output { flex: 1; min-height: 12rem; max-height: 60dvh; overflow: auto; padding: 0.5rem 1.5rem 1.5rem; }
+#output p { font-size: 1.1875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#output .cross { color: var(--rubric); margin-right: 0.35em; }
+#output pre { font: 0.875rem/1.55 var(--mono); color: var(--rubric); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+#gloss { min-height: 10.5rem; padding: 1rem 1.5rem 1.25rem; border-top: 1px solid var(--fold); }
+#gloss p + p { margin-top: 0.35rem; }
+#gloss code { color: var(--rubric); }
+#gloss .origin { font-style: italic; }
+
+@media (max-width: 56rem) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .leaf { min-height: 0; }
+  .leaf:first-child { border-radius: 6px 6px 0 0; }
+  .leaf:last-child { border-radius: 0 0 6px 6px; border-left: 0; border-top: 1px solid var(--fold); }
+  .editor { min-height: 24rem; }
+  .tools, details, #gloss, #output { padding-inline: 1rem; }
+  #ink, #code { padding-inline: 1rem; }
+}
