@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="572" viewBox="0 0 820 572" role="img" aria-label="A Logos program that works out the date of Pascha, and the dates it prints"><style>
+.leaf{fill:#fff;stroke:#c5bfcf}text{fill:#241d2a;white-space:pre}
+.r{fill:#bd3824}.n{fill:#6c6374}
+.c{font:14px ui-monospace,'Cascadia Code',Menlo,Consolas,'DejaVu Sans Mono',monospace}
+.o{font:18px 'Iowan Old Style',Palatino,'Noto Serif',Georgia,serif;animation:said .5s both}
+@keyframes said{from{opacity:0}to{opacity:1}}
+@media(prefers-color-scheme:dark){
+.leaf{fill:#2c2433;stroke:#493e54}text{fill:#fff8eb}.r{fill:#ff8266}.n{fill:#b0a6ba}}
+@media(prefers-reduced-motion:reduce){.o{animation:none}}
+</style><rect class="leaf" x=".5" y=".5" width="819" height="571" rx="6"/><text class="c" x="32" y="46"><tspan class="n">// The date of Orthodox Pascha, for the years 1900 to 2099.</tspan></text>
+<text class="c" x="32" y="68"><tspan class="n">// Meeus's rule gives the Julian date; it is shown 13 days on.</tspan></text>
+<text class="c" x="32" y="90"></text>
+<text class="c" x="32" y="112"><tspan class="r">mystery</tspan> pascha(year: <tspan class="r">HolyInt</tspan>) -&gt; <tspan class="r">Text</tspan> {</text>
+<text class="c" x="32" y="134">    <tspan class="r">inscribe</tspan> moon = (19 * (year % 19) + 15) % 30;</text>
+<text class="c" x="32" y="156">    <tspan class="r">inscribe</tspan> sunday = (2 * (year % 4) + 4 * (year % 7) - moon + 34) % 7;</text>
+<text class="c" x="32" y="178"></text>
+<text class="c" x="32" y="200">    <tspan class="r">inscribe</tspan> day = moon + sunday + 4;    <tspan class="n">// days after 31 March</tspan></text>
+<text class="c" x="32" y="222">    <tspan class="r">discern</tspan> (day &gt; 30) {</text>
+<text class="c" x="32" y="244">        <tspan class="r">offer</tspan> <tspan class="r">intone</tspan> "{day - 30} May {year}";</text>
+<text class="c" x="32" y="266">    } <tspan class="r">amen</tspan></text>
+<text class="c" x="32" y="288">    <tspan class="r">offer</tspan> <tspan class="r">intone</tspan> "{day} April {year}";</text>
+<text class="c" x="32" y="310">} <tspan class="r">amen</tspan></text>
+<text class="c" x="32" y="332"></text>
+<text class="c" x="32" y="354"><tspan class="r">litany</tspan> year <tspan class="r">in</tspan> [2025, 2026, 2027, 2028] {</text>
+<text class="c" x="32" y="376">    <tspan class="r">proclaim</tspan> <tspan class="r">intone</tspan> "Pascha falls on {pascha(year)}";</text>
+<text class="c" x="32" y="398">} <tspan class="r">amen</tspan></text>
+<path class="leaf" d="M0 420H820"/>
+<text class="o" x="32" y="456" style="animation-delay:1.0s"><tspan class="r">☩</tspan> Pascha falls on 20 April 2025</text>
+<text class="o" x="32" y="484" style="animation-delay:1.7s"><tspan class="r">☩</tspan> Pascha falls on 12 April 2026</text>
+<text class="o" x="32" y="512" style="animation-delay:2.4s"><tspan class="r">☩</tspan> Pascha falls on 2 May 2027</text>
+<text class="o" x="32" y="540" style="animation-delay:3.1s"><tspan class="r">☩</tspan> Pascha falls on 16 April 2028</text></svg>

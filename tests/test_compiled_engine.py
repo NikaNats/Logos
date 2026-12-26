@@ -150,6 +150,15 @@ class EngineParityTests(unittest.TestCase):
                 self.assertEqual(len(result), 6, result)
                 self.assertGreaterEqual(result[3], 7)  # type: ignore[operator]
 
+    def test_operands_written_in_place(self) -> None:
+        operators = ["+", "-", "*", "/", "%", "<", ">", "<=", ">=", "is", "is not"]
+        for operator in operators:
+            for constant in ("2", "0", "1.5", '"a"', "Verily", "(3)"):
+                for left in ("7", "2", "2.0", '"a"', "Verily", "[1]"):
+                    source = f"inscribe x = {left}; proclaim x {operator} {constant};"
+                    with self.subTest(source=source):
+                        self.assert_parity(source)
+
     def test_scoping_survives_blocks_without_a_frame(self) -> None:
         programs = {
             # A bare-statement case body declares in the block around `contemplate`.

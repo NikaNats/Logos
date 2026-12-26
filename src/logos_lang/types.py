@@ -1,4 +1,34 @@
+import weakref
 from typing import Any, Dict, Optional, Set, Tuple
+
+from .exceptions import LogosError
+
+# Builtins registered by any interpreter, with their Logos names (module interpreters have their own StdLib, so their
+# builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
+HOST_BUILTINS: "weakref.WeakKeyDictionary[Any, str]" = weakref.WeakKeyDictionary()
+
+
+def is_host_builtin(value: Any) -> bool:
+    """True only for registered stdlib builtins, never for host methods read off values."""
+    if not callable(value):
+        return False
+    try:
+        return value in HOST_BUILTINS
+    except TypeError:  # unhashable or not weak-referenceable, e.g. `xs.append`
+        return False
+
+
+# The longest Text or Procession one operation may build. Without a bound, a loop that
+# doubles a Text takes the whole machine's memory in a few dozen rounds.
+MAX_LENGTH = 50_000_000
+
+
+def guard_length(length: int) -> None:
+    if length > MAX_LENGTH:
+        raise LogosError(
+            f"Anathema: a Text or Procession is limited to {MAX_LENGTH:,} items; "
+            f"this would have {length:,}."
+        )
 
 
 def unescape_string(raw_val: str) -> str:
@@ -39,7 +69,8 @@ def unescape_string(raw_val: str) -> str:
 
 
 def logos_repr(value: Any, _active: Optional[Set[int]] = None) -> str:
-    """Render a value the way Logos source would write it (Text quoted).
+    """Render a value the way Logos source would write it (Text quoted), so nothing of
+    the host language shows: ``Monk { name = "Paisios" }``, ``Verily``, ``Void``.
 
     Self-referencing aggregates (``amend d["self"] = d;``) render the repeated reference
     as ``[...]`` / ``diptych {...}`` instead of recursing forever.
@@ -50,21 +81,49 @@ def logos_repr(value: Any, _active: Optional[Set[int]] = None) -> str:
         return "Nay"
     if isinstance(value, str):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    if isinstance(value, (list, Diptych)):
+    if value is None:
+        return "Void"
+    if isinstance(value, dict) and value.get("__icon__") == "Module":
+        return "<tradition>"
+    if isinstance(value, (list, dict)):
         active = _active if _active is not None else set()
         if id(value) in active:
-            return "[...]" if isinstance(value, list) else "diptych {...}"
+            if isinstance(value, list):
+                return "[...]"
+            return f"{'diptych' if isinstance(value, Diptych) else value['__icon__']} {{...}}"
         active.add(id(value))
         try:
             if isinstance(value, list):
                 return "[" + ", ".join(logos_repr(v, active) for v in value) + "]"
+            if not isinstance(value, Diptych):
+                fields = [
+                    f"{k} = {logos_repr(v, active)}" for k, v in value.items() if k != "__icon__"
+                ]
+                body = f"{{ {', '.join(fields)} }}" if fields else "{}"
+                return f"{value['__icon__']} {body}"
             entries = ", ".join(
                 f"{logos_repr(k, active)}: {logos_repr(v, active)}" for k, v in value.items()
             )
             return f"diptych {{{entries}}}"
         finally:
             active.discard(id(value))
+    if is_host_builtin(value):
+        return f"<mystery {HOST_BUILTINS[value].lstrip('_')}>"
     return repr(value)
+
+
+def display_text(value: Any) -> str:
+    """What ``proclaim`` prints: Text raw, anything else as Logos source would write it."""
+    return value if isinstance(value, str) else logos_repr(value)
+
+
+def brief_text(value: Any, limit: int = 60) -> str:
+    """``display_text`` shortened to fit in an error message."""
+    try:
+        text = display_text(value)
+    except ValueError:  # an int beyond Python's digit limit
+        return "a very large number"
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 class Diptych(dict):  # type: ignore[type-arg]

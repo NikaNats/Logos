@@ -20,10 +20,11 @@ A conforming implementation MUST provide:
 
 ### 2.1 Character Classes
 
-- Letter = A-Z | a-z
-- Digit = 0-9
+- Letter = any Unicode letter (`A`, `ა`, `λ`)
+- Digit = 0-9 (number literals); identifiers also admit other Unicode digits
 - Underscore = _
-- WordChar = Letter | Digit | Underscore
+- Mark = a combining mark in U+0300-U+036F or U+0483-U+0487 (accents, the Slavonic titlo)
+- WordChar = Letter | Digit | Underscore | Mark
 
 ### 2.2 Identifiers
 
@@ -34,7 +35,11 @@ Identifier syntax:
 This means:
 
 - First character: letter or underscore
-- Remaining characters: letters, digits, underscores
+- Remaining characters: letters, digits, underscores, combining marks
+- Identifiers are compared in Unicode normalization form C, so an accented letter is the same
+  whether it was typed as one character or as a letter and a mark.
+- A mystery's name has no capital letters and an icon's name starts with one. In a script
+  without capitals (Georgian, Hebrew) any letter satisfies both rules.
 
 ### 2.3 Literals
 
@@ -363,6 +368,8 @@ Conditions of `discern`, `otherwise discern` and `chant` MUST evaluate to Bool.
 - `amend x[i] = v` is valid for a Procession or Diptych. Text is immutable. Icons and alias
   namespaces are never indexable (read and write them with `.name`, which applies the
   underscore, field-type, closed-record and module-type rules).
+- Void prints as `Void`, an icon as it is constructed (`Monk { name = "Antony" }`) and a
+  mystery as `<mystery name>`.
 - `proclaim` prints Text raw; Processions and Diptychs print in Logos notation at every
   depth (`[Verily, "x"]`, `diptych {"k": [1]}`). A value that contains itself prints the
   repeated reference as `[...]` / `diptych {...}`, and `is` on cyclic values terminates.
@@ -555,9 +562,18 @@ Non-guarantees:
   any outer binding of the same name and is not visible after the `vigil`.
 - Security violations (sandbox, import containment, FFI policy) are terminal and are never
   intercepted by `vigil`.
+- Exhausting the host's memory is terminal and is never intercepted.
 - Program halts (`depart` / `__sys_exit`) are not faults and are never intercepted.
 - Runtime faults carry the source file, line and column of the innermost failing construct
   when known.
+
+- An implementation SHOULD also report the calls a fault passed through, innermost first
+  (`in max, called at prog.lg:2:10`). Like counsel, they are not part of the message.
+
+## 7.5.1 Limits
+
+- A Text or Procession that an operation would make longer than an implementation limit is a
+  runtime fault. The reference implementation allows 50,000,000 items.
 
 ## 7.6 Syntax Errors
 

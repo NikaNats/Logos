@@ -322,6 +322,19 @@ Domain note:
 
 - Designed for non-negative integer `n`.
 
+## 3.7 quotient
+
+Signature:
+
+- `quotient(a: HolyInt, b: HolyInt) -> HolyInt`
+
+Contract:
+
+- Whole division, rounded down: `quotient(-7, 2)` is `-4`. It agrees with `%`:
+  `quotient(a, b) * b + a % b is a`.
+- Exact for whole numbers of any size, unlike `/`, whose result is a HolyFloat.
+- `b` of zero raises `Anathema: Division by zero.`
+
 ## 4. Book of Psalms (`std:psalms`)
 
 ## 4.1 is_empty
@@ -522,12 +535,12 @@ Complexity:
 
 Signature:
 
-- `extract(xs: Procession[T]) -> T | None`
+- `extract(xs: Procession[T]) -> T | Void`
 
 Contract:
 
 - Pops and returns last element.
-- Returns `None` on empty list.
+- Returns Void on an empty list.
 
 Complexity:
 

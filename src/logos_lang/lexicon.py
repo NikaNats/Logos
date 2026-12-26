@@ -352,6 +352,25 @@ def counsel_for_name(name: str, known: Iterable[str]) -> str | None:
     return f"did you mean '{word}'?" if word else None
 
 
+def did_you_mean(name: str, candidates: Iterable[object]) -> str | None:
+    """Counsel for a misspelt member: the closest one, or else all there are."""
+    names = [str(c) for c in candidates if not str(c).startswith("_")]
+    near = closest(name, names)
+    if near:
+        return f"did you mean '{near}'?"
+    return f"it has: {', '.join(names)}" if 0 < len(names) <= 8 else None
+
+
+def is_mystery_name(name: str) -> bool:
+    """snake_case, in any script: no capitals and no leading underscore."""
+    return name[:1].isalpha() and name == name.lower()
+
+
+def is_icon_name(name: str) -> bool:
+    """Capitalized. A script without capitals (Georgian, Hebrew) has nothing to capitalize."""
+    return name[:1].isalpha() and name[0] == name[0].title()
+
+
 def counsel_for_type(name: str, icons: Iterable[str]) -> str | None:
     """Counsel for a type name that is neither built in nor a declared icon."""
     if name.lower() in FOREIGN_TYPES:
@@ -373,6 +392,18 @@ def counsel_for_operation(op: str, left: str, right: str) -> str | None:
     return None
 
 
+def counsel_for_mismatch(declared: str, actual: str) -> str | None:
+    """Counsel for a value whose type is not the declared one."""
+    if declared in ("HolyInt", "Int") and actual == "HolyFloat":
+        return (
+            "'/' always gives a HolyFloat; for a whole number use quotient(a, b) "
+            'from tradition "std:numeri"'
+        )
+    if declared in ("Text", "String"):
+        return "make Text of it first: (transfigure value into Text)"
+    return None
+
+
 class Lexeme(NamedTuple):
     """A token found without the parser, for source the grammar rejects. 1-based position."""
 
@@ -386,7 +417,7 @@ _LEXEME = re.compile(
     r"""(?P<comment>\#.*|//.*)
       | (?P<string>"(?:[^"\\\n]|\\.)*")
       | (?P<number>\d+(?:\.\d+)?)
-      | (?P<name>[A-Za-z_]\w*)
+      | (?P<name>[^\W\d][\w\u0300-\u036f\u0483-\u0487]*)
       | (?P<op>->|<=|>=|[^\s])""",
     re.VERBOSE,
 )

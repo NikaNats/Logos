@@ -11,9 +11,21 @@
   <a href="https://github.com/NikaNats/Logos/actions/workflows/ci.yml"><img src="https://github.com/NikaNats/Logos/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-[Quick start](#quick-start) · [Language guide](#language-guide) · [Examples](examples/) · [Standard library](docs/CANON_API_REFERENCE.md) · [VS Code](#editor-support) · [Development](#development)
+<p align="center">
+  <a href="https://nikanats.github.io/Logos/"><b>Try it in your browser</b></a> ·
+  <a href="docs/FIRST_STEPS.md">First steps</a> ·
+  <a href="examples/">Examples</a> ·
+  <a href="docs/CANON_API_REFERENCE.md">Standard library</a> ·
+  <a href="#editor-support">VS Code</a>
+</p>
 
-In Logos, a function is a `mystery`, a return statement is an `offer`, and a block ends with `amen`. The interpreter supports optional runtime type checks, closures and tail-call optimization. Run a `.lg` file or explore the language in the interactive shell.
+<p align="center">
+  <img src="docs/brand/demo.svg" width="820" alt="A Logos program that works out the date of Orthodox Pascha, and the four dates it prints">
+</p>
+
+In Logos, a function is a `mystery`, a return statement is an `offer`, and a block ends with `amen`. The words are borrowed from the services with care: each has a meaning that fits what it does, and the editor and the REPL tell you what it is.
+
+Behind the words is a small, complete language with optional types that are checked, closures, tail calls, modules, a standard library, and errors that say how to mend them.
 
 ## Quick start
 
@@ -38,11 +50,50 @@ $ logos hello.lg
 ☩ Peace be with you, world!
 ```
 
-Run `logos` without a filename to open the REPL. Type `exit` to leave. If you already cloned the repository, run `uv run logos examples/hello.lg` from its root to use the local interpreter.
+Run `logos` without a filename to open the REPL. There, `help litany` explains a word and `exit` leaves. If you already cloned the repository, run `uv run logos examples/hello.lg` from its root to use the local interpreter.
 
 ## Language guide
 
-Start with the [guided tour](examples/tour.lg). It defines a `Monk` record, updates its prayer count in a loop, imports a math helper and recovers from a division error.
+If you are new to programming or to Logos, begin with [First steps](docs/FIRST_STEPS.md). If you know another language, this is the correspondence:
+
+<table>
+<tr><th>Logos</th><th>Python</th></tr>
+<tr><td>
+
+```logos
+mystery blessing(names) {
+    litany name in names {
+        discern (name is "Thomas") {
+            proclaim "Believe.";
+        } otherwise {
+            proclaim intone "Peace, {name}.";
+        } amen
+    } amen
+} amen
+
+blessing(["Mary", "Thomas"]);
+```
+
+</td><td>
+
+```python
+def blessing(names):
+    for name in names:
+        if name == "Thomas":
+            print("Believe.")
+        else:
+            print(f"Peace, {name}.")
+
+
+
+
+blessing(["Mary", "Thomas"])
+```
+
+</td></tr>
+</table>
+
+Then read the [guided tour](examples/tour.lg). It defines a `Monk` record, updates its prayer count in a loop, imports a math helper and recovers from a division error.
 
 ```console
 $ uv run logos examples/tour.lg
@@ -101,6 +152,8 @@ rule.lg:2:10: Heresy: Unknown spirit 'prayrs'
   Counsel: did you mean 'prayers'?
 ```
 
+If the error arose inside another mystery, the report also lists the calls that led there.
+
 Words from other languages are recognised too: `while` gets the counsel "in Logos, 'while' is written: chant condition { … } amen".
 
 ## Running programs
@@ -111,9 +164,11 @@ Pass arguments after the script name. For example, `logos program.lg -- --verbos
 | --- | --- |
 | `--execution-engine compiled` | Run with the default compiler |
 | `--execution-engine visitor` | Interpret the syntax tree |
-| `--execution-engine vm-strict` | Run with the strict bytecode VM |
-| `--emit-bytecode PATH` | Write bytecode to a file |
-| `--execution-target wasi` | Select the WASI target |
+| `--time-limit SECONDS` | Stop a program that runs too long |
+| `--max-memory MB` | Stop a program that needs too much memory (Linux) |
+| `--version` | Show the version |
+
+Two parts are experiments, and only a subset of the language runs on them: the bytecode VM (`--execution-engine vm-strict`, `--emit-bytecode PATH`) and the WASI target (`--execution-target wasi`), which needs a runtime module that Logos does not include.
 
 ### Runtime permissions
 
@@ -161,12 +216,12 @@ git clone https://github.com/NikaNats/Logos.git
 cd Logos
 uv sync --group dev --locked
 uv run logos examples/smoke_test.lg
-uv run pytest -q
+uv run pytest -q -n auto
 uv run ruff check .
 uv run mypy
 ```
 
-[CI](.github/workflows/ci.yml) checks the Python runtime on Linux and Windows. Read the [testing guide](docs/TESTING_ARCHITECTURE.md) for suite organization. For extension changes, run `npm run test:unit` from `packages/logos-vscode` after `npm ci`.
+[CI](.github/workflows/ci.yml) checks Python 3.12 to 3.14 on Linux, and the runtime on Windows and macOS. [CONTRIBUTING.md](CONTRIBUTING.md) says where things are. Read the [testing guide](docs/TESTING_ARCHITECTURE.md) for suite organization. For extension changes, run `npm run test:unit` from `packages/logos-vscode` after `npm ci`.
 
 Project artwork and usage guidance are in [docs/brand](docs/brand/).
 

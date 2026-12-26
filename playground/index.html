@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Logos playground</title>
+  <meta name="description" content="Write and run Logos, a programming language with Orthodox liturgical syntax, in your browser.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="logos-dark.svg">
+        <img src="logos.svg" width="144" height="44" alt="Logos">
+      </picture>
+      <span class="unseen">playground</span>
+    </h1>
+    <p>A programming language whose words come from the Orthodox liturgy.
+      <a href="https://github.com/NikaNats/Logos">Source and guide on GitHub</a></p>
+  </header>
+
+  <main>
+    <section class="leaf" aria-label="Program">
+      <div class="tools">
+        <label>Example <select id="examples"></select></label>
+        <button id="share" type="button">Copy link</button>
+        <button id="run" type="button" class="chief" title="Ctrl+Enter" disabled>Run</button>
+      </div>
+      <div class="editor">
+        <pre id="ink" aria-hidden="true"></pre>
+        <textarea id="code" aria-label="Logos program" spellcheck="false" autocomplete="off"
+          autocapitalize="off" wrap="off"></textarea>
+      </div>
+      <details id="asking">
+        <summary>Answers for <code>supplicate</code></summary>
+        <label for="answers">The program reads one line each time it asks.</label>
+        <textarea id="answers" rows="3" spellcheck="false"></textarea>
+      </details>
+    </section>
+
+    <section class="leaf" aria-label="Result">
+      <p id="status" class="tools" role="status">Preparing the interpreter. The first visit downloads about 7 MB.</p>
+      <div id="output" role="log" tabindex="0" aria-label="Output"></div>
+      <aside id="gloss" aria-live="polite" aria-label="About the word at the cursor">
+        <p>Place the cursor on a red word to read what it does and where it comes from.</p>
+      </aside>
+    </section>
+  </main>
+  <noscript>The playground needs JavaScript to run the interpreter.</noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -40,7 +40,7 @@ _SCALARS = frozenset({int, float, str, bool})
 # Operators that cannot fail when both operands have the same one of these exact types
 # (`bool` is a different type from `int` here). Division and modulo have their own closures.
 _SAFE_BINARY: Dict[str, tuple[Callable[[Any, Any], Any], frozenset[type]]] = {
-    "add": (operator.add, frozenset({int, float, str})),
+    "add": (operator.add, _NUMBERS),
     "sub": (operator.sub, _NUMBERS),
     "mul": (operator.mul, _NUMBERS),
     "lt": (operator.lt, _NUMBERS),
@@ -48,6 +48,9 @@ _SAFE_BINARY: Dict[str, tuple[Callable[[Any, Any], Any], frozenset[type]]] = {
     "le": (operator.le, _NUMBERS),
     "ge": (operator.ge, _NUMBERS),
 }
+
+# Statements that never yield a signal: control always goes on to the next one.
+_NEVER_STOPS = frozenset({"proclaim", "amend", "inscribe", "expr_stmt", "silence", "mystery_def"})
 
 # Statements that never bind a name in the block they stand in. A block made only of these
 # needs no scope frame of its own, because nothing could ever be stored in it.
@@ -141,6 +144,17 @@ class ClosureCompiler:
                     return result
             return result
 
+        *first, last = statements or [lambda: None]
+
+        def run_straight_through() -> Any:
+            for statement in first:
+                statement()
+            return last()
+
+        # When only the last statement can stop the block, its result is the block's.
+        if all(child.data in _NEVER_STOPS for child in node.children[:-1]):
+            run_statements = run_straight_through
+
         if not any(_binds_in_place(child) for child in node.children):
             return statements[0] if len(statements) == 1 else run_statements
 
@@ -152,12 +166,7 @@ class ClosureCompiler:
             frames.append({})
             types.append({})
             try:
-                result = None
-                for statement in statements:
-                    result = statement()
-                    if type(result) in _SIGNALS:
-                        return result
-                return result
+                return run_statements()
             finally:
                 types.pop()
                 frames.pop()
@@ -267,10 +276,15 @@ class ClosureCompiler:
 
         def amend_variable() -> None:
             value = expr()
-            for types in reversed(interp._type_stack):
-                if name in types:
-                    declared: Optional[str] = types[name]
-                    break
+            declared: Optional[str] = None
+            type_frames = interp._type_stack
+            if type_frames:  # at the top level there is nothing to search
+                for types in reversed(type_frames):
+                    if name in types:
+                        declared = types[name]
+                        break
+                else:
+                    declared = global_types.get(name)
             else:
                 declared = global_types.get(name)
             if (
@@ -279,10 +293,12 @@ class ClosureCompiler:
                 and not (may_elide and interp._elided_declared_types.get(name) == declared)
             ):
                 check(value, declared, name)
-            for frame in reversed(scope.stack):
-                if name in frame:
-                    frame[name] = value
-                    return
+            frames = scope.stack
+            if frames:
+                for frame in reversed(frames):
+                    if name in frame:
+                        frame[name] = value
+                        return
             if name in global_values:
                 global_values[name] = value
                 return
@@ -380,7 +396,7 @@ class ClosureCompiler:
         def vigil() -> Any:
             try:
                 return attempt()
-            except SecurityError:
+            except (SecurityError, MemoryError):
                 raise  # terminal, as in LogosInterpreter.vigil
             except Exception as exc:
                 interp._push_block_scope()
@@ -506,6 +522,18 @@ class ClosureCompiler:
 
     # --- Expressions ---
 
+    def _constant(self, node: Any) -> Any:
+        """The value of a number or text written in place, else None."""
+        rule = getattr(node, "data", None)
+        if rule == "atom" and len(node.children) == 1:
+            return self._constant(node.children[0])
+        if rule in ("number", "string"):
+            try:
+                return self._compile(node)()
+            except LogosError:  # a number too long to read fails when it runs, not before
+                return None
+        return None
+
     def _c_atom(self, node: Any) -> Thunk:
         return self._compile(node.children[0]) if node.children else lambda: None
 
@@ -525,7 +553,8 @@ class ClosureCompiler:
             self._intoned(part) if part.data == "intoned" else self._compile(part)
             for part in node.children
         ]
-        return self._located(node, lambda: "".join([part() for part in parts]))
+        join = self._interp._join_intoned
+        return self._located(node, lambda: join([part() for part in parts]))
 
     def _intoned(self, node: Any) -> Thunk:
         value, spec = self._compile(node.children[0]), str(node.children[1])
@@ -545,9 +574,13 @@ class ClosureCompiler:
         unknown = self._located(node, scope.get)
 
         def var() -> Any:
-            for frame in reversed(scope.stack):
-                if name in frame:
-                    return frame[name]
+            frames = scope.stack
+            if frames:
+                if name in (innermost := frames[-1]):
+                    return innermost[name]
+                for frame in reversed(frames):
+                    if name in frame:
+                        return frame[name]
             if name in global_values:
                 return global_values[name]
             return unknown(name)
@@ -632,6 +665,18 @@ class ClosureCompiler:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         apply, safe = _SAFE_BINARY[op]
         checked = self._located(node, self._interp._eval_binary_op)
+        constant = self._constant(node.children[1])
+        if type(constant) in safe:
+            # `i + 1`, `n < 2`: the right side needs neither a call nor a type check.
+            constant_kind = type(constant)
+
+            def binary_constant() -> Any:
+                a = left()
+                if type(a) is constant_kind:
+                    return apply(a, constant)
+                return checked(op, a, constant)
+
+            return binary_constant
 
         def binary() -> Any:
             a = left()
@@ -661,6 +706,14 @@ class ClosureCompiler:
     def _c_mod(self, node: Any) -> Thunk:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         checked = self._located(node, self._interp._eval_binary_op)
+        constant = self._constant(node.children[1])
+        if type(constant) is int and constant:
+
+            def mod_constant() -> Any:
+                a = left()
+                return a % constant if type(a) is int else checked("mod", a, constant)
+
+            return mod_constant
 
         def mod() -> Any:
             a = left()
@@ -684,6 +737,17 @@ class ClosureCompiler:
     def _equality(self, node: Any) -> Thunk:
         left, right = self._compile(node.children[0]), self._compile(node.children[1])
         values_equal = TypeCanon.values_equal
+        constant = self._constant(node.children[1])
+        if type(constant) in _SCALARS:
+            constant_kind = type(constant)
+
+            def equal_constant() -> bool:
+                a = left()
+                if type(a) is constant_kind:
+                    return bool(a == constant)
+                return values_equal(a, constant)
+
+            return equal_constant
 
         def equal() -> bool:
             a = left()

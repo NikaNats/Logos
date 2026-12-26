@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +33,11 @@ from logos_lang import (
     UserFunction,
     WasiArtifact,
     WasiExecutionBridge,
+    __version__,
     parse_source,
 )
+from logos_lang.repl import run_repl
+from logos_lang.report import describe_error, display_path
 
 __all__ = [
     "LOGOS_GRAMMAR",
@@ -57,30 +61,6 @@ __all__ = [
     "run_repl",
     "main",
 ]
-
-
-def run_repl(interpreter: LogosInterpreter) -> None:  # pragma: no cover
-    """Launch the interactive Logos confessional (REPL)."""
-    print("☩ Logos Interactive Confessional v2.0 ☩")
-    print("☩ Type 'silence;' to pass, 'exit' to depart.")
-    while True:
-        try:
-            text = interpreter.io.read_input(">> ").strip()
-            if not text:
-                continue
-            if text in ("exit", "quit", "depart(0);"):
-                break
-            tree = parse_source(text, start="statement")
-            result = interpreter.visit(tree)
-            if isinstance(result, ReturnValue):
-                result = result.value
-            if result is not None:
-                interpreter.io.emit("=>", str(result))
-        except LogosExit:
-            break
-        except Exception as e:
-            interpreter.io.emit("☨", _with_counsel(str(e), e))
-    interpreter.close()
 
 
 def _load_trusted_lsp_types(path: str | Path | None) -> dict[str, str]:
@@ -115,6 +95,60 @@ def _default_bytecode_path(entry_path: str | Path) -> str:
     return str(out_dir / f"{source.stem}.bytecode.json")
 
 
+def _positive[T: (int, float)](kind: type[T]) -> Callable[[str], T]:
+    """An argparse type: a number above zero."""
+
+    def read(text: str) -> T:
+        value = kind(text)
+        if not 0 < value < float("inf"):
+            raise argparse.ArgumentTypeError(f"must be above zero, got {text}")
+        return value
+
+    return read
+
+
+def _limit_memory(megabytes: int) -> Callable[[], None]:
+    """Cap the address space, so that asking for more raises MemoryError.
+
+    Returns a function that lifts the cap: without it there is no memory left to report with.
+    """
+    if sys.platform != "linux":
+        raise LogosError("--max-memory is available on Linux only.")
+    import resource
+
+    limit = megabytes * 1024 * 1024
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    if hard != resource.RLIM_INFINITY:
+        limit = min(limit, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+    # Lifting the cap needs a little memory itself, so some is kept aside for it.
+    reserve = [bytearray(1024 * 1024)]
+
+    def lift() -> None:
+        reserve.clear()
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+
+    return lift
+
+
+def _limit_time(seconds: float) -> threading.Timer:
+    """End the process after ``seconds``, whatever it is doing then."""
+
+    def stop() -> None:
+        sys.stdout.flush()
+        print(
+            f"☨ FATAL ERROR ☨\nAnathema: The program exceeded its time limit of {seconds:g} s.",
+            file=sys.stderr,
+            flush=True,
+        )
+        os._exit(124)
+
+    timer = threading.Timer(seconds, stop)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -128,9 +162,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Arguments for the script, visible to it as `argv`. Flags may come before or "
         "after the script; put script arguments that start with '-' after '--'.",
     )
+    parser.add_argument("--version", action="version", version=f"Logos {__version__}")
     parser.add_argument(
-        "--unsafe-ffi", action="store_true", help="Enable permissive FFI bindings"
+        "--time-limit",
+        type=_positive(float),
+        metavar="SECONDS",
+        help="Stop the program after this long (exit code 124).",
     )
+    parser.add_argument(
+        "--max-memory",
+        type=_positive(int),
+        metavar="MB",
+        help="Stop the program when it needs more memory than this (Linux only).",
+    )
+    parser.add_argument("--unsafe-ffi", action="store_true", help="Enable permissive FFI bindings")
     parser.add_argument(
         "--allow-lib",
         action="append",
@@ -156,12 +201,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--allow-unsafe-pointers",
         action="store_true",
         help="Allow pointer-like FFI types such as Text/String",
-    )
-    parser.add_argument(
-        "--ffi-backend",
-        choices=["ctypes", "rust", "wasm"],
-        default="ctypes",
-        help="Select Apocrypha backend policy (default: ctypes).",
     )
     parser.add_argument(
         "--allow-inferred-ffi-signatures",
@@ -190,7 +229,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         choices=["compiled", "visitor", "vm-hybrid", "vm", "vm-strict"],
         default="compiled",
         help="Execution engine: compiled closures (default, fastest), classic AST visitor, "
-        "bytecode VM with visitor fallback, or strict VM-only mode.",
+        "or the experimental bytecode VM with (vm-hybrid) or without (vm-strict) visitor fallback.",
     )
     parser.add_argument(
         "--disable-static-type-elision",
@@ -205,13 +244,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--emit-bytecode",
         default="",
-        help="Optional output path to write lowered Logos bytecode JSON.",
+        help="Experimental: write the program's bytecode as JSON (see --execution-engine vm).",
     )
     parser.add_argument(
         "--execution-target",
         choices=["python", "wasi"],
         default="python",
-        help="Execution target backend. 'wasi' emits bytecode and invokes an external WASI runtime.",
+        help="Experimental: 'wasi' hands the bytecode to a WASI runtime that you supply; "
+        "Logos ships none.",
     )
     parser.add_argument(
         "--wasi-module",
@@ -247,7 +287,6 @@ def _configure_security(args: argparse.Namespace) -> SecurityContext:
     if args.allow_unsafe_pointers:
         security.allow_unsafe_pointers = True
 
-    security.ffi_backend = args.ffi_backend
     security.allow_inferred_ffi_signatures = args.allow_inferred_ffi_signatures
     security.require_os_sandbox_for_ffi = args.require_os_sandbox_for_ffi
     security.sandbox_attestation_env = args.sandbox_attestation_env
@@ -255,53 +294,20 @@ def _configure_security(args: argparse.Namespace) -> SecurityContext:
     return security
 
 
-def _display_path(path: str | None) -> str | None:
-    """Show a source path relative to the working directory when possible."""
-    if not path:
-        return None
+def _read_script(path: str) -> str:
+    name = display_path(path)
     try:
-        return os.path.relpath(path)
-    except ValueError:  # different drive on Windows
-        return os.path.basename(path)
-
-
-_WORD = re.compile(r'"(?:[^"\\]|\\.)*"|\w+|[^\s\w]+')
-
-
-def _excerpt(source: str, line: int, column: int) -> str:
-    """The offending line with the word at ``column`` underlined."""
-    rows = source.split("\n")
-    if not 1 <= line <= len(rows):
-        return ""
-    row = rows[line - 1].rstrip("\r")
-    at = max(column - 1, 0)
-    word = _WORD.match(row, at)
-    # Tabs are kept in the margin so the carets stay under the word.
-    margin = "".join("\t" if ch == "\t" else " " for ch in row[:at])
-    gutter = " " * len(str(line))
-    carets = "^" * (len(word.group()) if word else 1)
-    return f"  {line} | {row}\n  {gutter} | {margin}{carets}"
-
-
-def _with_counsel(message: str, exc: BaseException) -> str:
-    hint = getattr(exc, "hint", None)
-    return f"{message}\n  Counsel: {hint}" if hint else message
-
-
-def _format_fatal(exc: BaseException) -> str:
-    """``file:line:col: message``, then the source line and any counsel."""
-    if not isinstance(exc, LogosError):
-        return str(exc)
-    message = exc.describe(_display_path(exc.source_file))
-    if exc.source_file and exc.line is not None:
-        try:
-            source = Path(exc.source_file).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            source = ""
-        excerpt = _excerpt(source, exc.line, exc.column or 1)
-        if excerpt:
-            message = f"{message}\n{excerpt}"
-    return _with_counsel(message, exc)
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise LogosError(
+            f"Schism: There is no script '{name}'.", hint="check the path and the '.lg' ending"
+        ) from None
+    except IsADirectoryError:
+        raise LogosError(f"Schism: '{name}' is a directory, not a script.") from None
+    except UnicodeDecodeError:
+        raise LogosError(f"Schism: '{name}' is not UTF-8 encoded Logos source.") from None
+    except OSError as exc:
+        raise LogosError(f"Schism: '{name}' could not be read: {exc.strerror}.") from None
 
 
 def main() -> None:
@@ -334,8 +340,14 @@ def main() -> None:
     interpreter.stdlib.base_path = interpreter.base_path
     interpreter._current_file = entry_path
 
+    timer: threading.Timer | None = None
+    lift_memory_limit: Callable[[], None] | None = None
     try:
-        source = Path(entry_path).read_text(encoding="utf-8")
+        if args.max_memory:
+            lift_memory_limit = _limit_memory(args.max_memory)
+        if args.time_limit:
+            timer = _limit_time(args.time_limit)
+        source = _read_script(entry_path)
         tree = parse_source(source, source_file=entry_path)
 
         bytecode_output_path = args.emit_bytecode or ""
@@ -372,15 +384,21 @@ def main() -> None:
     except LogosExit as halt:
         sys.exit(halt.code)
     except Exception as exc:
-        message = _format_fatal(exc)
+        if lift_memory_limit is not None:
+            lift_memory_limit()
+        sys.stdout.flush()
+        message = describe_error(exc)
         try:
-            print(f"☨ FATAL ERROR ☨\n{message}")
+            print(f"☨ FATAL ERROR ☨\n{message}", file=sys.stderr)
         except UnicodeEncodeError:
             # A console that cannot show the cross may not show the source line either.
-            encoding = sys.stdout.encoding or "ascii"
-            print(f"FATAL ERROR\n{message}".encode(encoding, "replace").decode(encoding))
+            encoding = sys.stderr.encoding or "ascii"
+            text = f"FATAL ERROR\n{message}".encode(encoding, "replace").decode(encoding)
+            print(text, file=sys.stderr)
         sys.exit(1)
     finally:
+        if timer is not None:
+            timer.cancel()
         interpreter.close()
 
 

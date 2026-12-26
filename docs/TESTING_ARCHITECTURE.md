@@ -24,6 +24,15 @@ This document maps production-hardening test domains to concrete suites in this 
 - Coverage: counsel for misspelt and foreign words, canon names, unclosed blocks and wrong
   calls on both engines; syntax fixes that really mend the source; the CLI's source excerpt.
 
+### 1.1a) What an author sees
+
+- File: `tests/test_printing_and_repl.py`
+- Coverage: printed values, names in any script, call traces, `quotient`, limits, the prebuilt
+  parser tables, the REPL (through a scripted reader) and the command line (as a process).
+- File: `tests/test_documentation.py`: every program in `docs/FIRST_STEPS.md` prints what the
+  guide says.
+- File: `tests/test_playground.py`: the interpreter packed for the browser runs its examples.
+
 ### 1.2) Lexical scoping and closures
 
 - File: `tests/test_lexical_scope_dogma.py`

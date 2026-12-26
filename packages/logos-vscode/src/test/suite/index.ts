@@ -1,6 +1,6 @@
+import * as fs from "fs";
 import * as path from "path";
 import Mocha from "mocha";
-import { glob } from "glob";
 
 export async function run(): Promise<void> {
   const mocha = new Mocha({
@@ -9,7 +9,9 @@ export async function run(): Promise<void> {
   });
 
   const testsRoot = path.resolve(__dirname);
-  const files = await glob("**/*.test.js", { cwd: testsRoot });
+  const files = fs
+    .readdirSync(testsRoot, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".test.js"));
   files.forEach((file) => mocha.addFile(path.resolve(testsRoot, file)));
 
   await new Promise<void>((resolve, reject) => {

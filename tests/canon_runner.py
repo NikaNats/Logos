@@ -133,7 +133,7 @@ class CanonTests(unittest.TestCase):
     def test_empty_extract_safe(self) -> None:
         r = _execute_fixture("empty_extract.lg")
         self.assertIsNone(r.error)
-        _assert_value_line(self, r.stdout, "None")
+        _assert_value_line(self, r.stdout, "Void")
 
     def test_amend_type_mismatch_errors(self) -> None:
         r = _execute_fixture("type_mismatch_amend.lg")

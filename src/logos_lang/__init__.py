@@ -17,9 +17,11 @@ from .scope import ScopeManager
 from .static_analysis import StaticTypeAnalyzer, StaticTypeElisionPlan
 from .stdlib import StdLib
 from .types import TypeCanon
+from .version import __version__
 from .wasi import WasiArtifact, WasiExecutionBridge
 
 __all__ = [
+    "__version__",
     "LOGOS_GRAMMAR",
     "create_parser",
     "parse_source",
