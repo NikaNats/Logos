@@ -1,4 +1,19 @@
+import weakref
 from typing import Any, Dict, Optional, Set, Tuple
+
+# Builtins registered by any interpreter (module interpreters have their own StdLib, so their
+# builtins are distinct objects). Weak, so finished interpreters' builtins can be collected.
+HOST_BUILTINS: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def is_host_builtin(value: Any) -> bool:
+    """True only for registered stdlib builtins, never for host methods read off values."""
+    if not callable(value):
+        return False
+    try:
+        return value in HOST_BUILTINS
+    except TypeError:  # unhashable or not weak-referenceable, e.g. `xs.append`
+        return False
 
 
 def unescape_string(raw_val: str) -> str:

@@ -8,7 +8,7 @@ FFI_BACKEND_WASM: Literal["wasm"] = "wasm"
 FFI_BACKEND = Literal["ctypes", "rust", "wasm"]
 
 if TYPE_CHECKING:
-    from .interpreter import LogosInterpreter
+    from .runtime.calls import Calls
 
 
 @dataclass
@@ -118,7 +118,7 @@ class UserFunction:
     closure_types: List[Dict[str, str]] = field(default_factory=list, repr=False)
     # The interpreter whose globals the body sees (a module's own, for module functions
     # and closures created inside a module). None means "whoever calls it".
-    owner: Optional["LogosInterpreter"] = field(default=None, repr=False)
+    owner: Optional["Calls"] = field(default=None, repr=False)
     # The body lowered by the `compiled` engine; None runs `body` on the visitor.
     code: Optional[Callable[[], Any]] = field(default=None, repr=False)
     # Derived once, because every call needs them. The frame maps each parameter to its
@@ -138,7 +138,7 @@ class UserFunction:
 @dataclass(frozen=True, repr=False)
 class ModuleFunction:
     func: UserFunction
-    interpreter: "LogosInterpreter"
+    interpreter: "Calls"
     exports: Dict[str, Any]
 
     def __repr__(self) -> str:
