@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -268,7 +269,10 @@ class CommandLineTests(unittest.TestCase):
             "vigil { inscribe all = []; chant Verily { adorn(all, [all, 1, 2, 3]); } amen }"
             ' confess e { proclaim "caught"; } amen'
         )
-        result = self._script(hoard, "--max-memory", "200", "--time-limit", "50")
+        # Coverage's C tracer itself crashes when an allocation fails, so it stays out.
+        plain = {k: v for k, v in os.environ.items() if not k.startswith("COVERAGE")}
+        with mock.patch.dict(os.environ, plain, clear=True):
+            result = self._script(hoard, "--max-memory", "200", "--time-limit", "50")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("ran out of memory", result.stderr)
 

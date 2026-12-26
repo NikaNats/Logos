@@ -229,7 +229,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         choices=["compiled", "visitor", "vm-hybrid", "vm", "vm-strict"],
         default="compiled",
         help="Execution engine: compiled closures (default, fastest), classic AST visitor, "
-        "bytecode VM with visitor fallback, or strict VM-only mode.",
+        "or the experimental bytecode VM with (vm-hybrid) or without (vm-strict) visitor fallback.",
     )
     parser.add_argument(
         "--disable-static-type-elision",

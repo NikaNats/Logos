@@ -1,9 +1,16 @@
 # Pilgrim's Path: User Guides and Idioms
 
-This guide is about writing Logos in an idiomatic and safe way.
+This guide is about writing Logos in an idiomatic and safe way. If Logos is new to you, begin with [First steps](FIRST_STEPS.md).
 
 - API surface reference: see [CANON_API_REFERENCE.md](CANON_API_REFERENCE.md)
 - Language semantics: see [FORMAL_LANGUAGE_SPEC.md](FORMAL_LANGUAGE_SPEC.md)
+
+## 0. Bounding a program
+
+`logos --time-limit 5 --max-memory 256 prog.lg` ends a program that runs longer than five
+seconds (exit code 124) or needs more than 256 MB (Linux only). A Text or Procession never
+holds more than 50 million items. These bound accidents; for programs that you do not trust,
+use an operating-system sandbox as well.
 
 ## 1. Control Flow and Liturgical Idioms
 
@@ -237,7 +244,6 @@ Relevant flags of the `logos` CLI:
 - `--allow-lib LIB` / `--allow-func LIB:FUNC`: allow one library, and whitelist individual functions in it (`--allow-func m:cos` implies `--allow-lib m`). A library allowed without any `--allow-func` exposes no functions.
 - `--allow-unsafe-pointers`: allows pointer-like FFI types such as `Text`/`String`.
 - `--allow-inferred-ffi-signatures`: allows runtime arg-type inference when a declaration omits params, and untyped parameters or an omitted return type (which then default to `Float`). Without it such declarations are rejected.
-- `--ffi-backend {ctypes|rust|wasm}`: backend policy gate. Raw Apocrypha bindings require `ctypes` policy.
 - `--require-os-sandbox-for-ffi` with `--sandbox-attestation-env`: requires sandbox attestation before loading any foreign library. This is an *attestation*, not detection: Logos only checks that the named environment variable holds a recognised value (`seccomp`, `landlock`, `appcontainer`, …). Whoever launches Logos must actually apply that sandbox; the flag guards against forgetting to, not against a launcher that lies.
 
 Note on naming: this guide uses the CLI spelling (`--allow-unsafe-pointers`). Some prose may refer to the internal setting as `allow_unsafe_pointers`.
@@ -300,7 +306,6 @@ Logos already blocks many dangerous symbols (for example process-spawn/load-libr
 - Restrict to pure/stateless numeric functions when possible (`cos`, `sqrt`, `abs`).
 - Avoid pointer-heavy APIs unless unavoidable.
 - Enable `--allow-unsafe-pointers` only when required.
-- Prefer memory-safe bridges (`--ffi-backend rust` or `--ffi-backend wasm` policy) for production hardening.
 - Run untrusted scripts under OS sandboxing and require attestation for FFI.
 
 Example hardened launch:
@@ -308,7 +313,6 @@ Example hardened launch:
 ```bash
 uv run logos programs/main.lg \
   --unsafe-ffi \
-  --ffi-backend ctypes \
   --require-os-sandbox-for-ffi \
   --sandbox-attestation-env LOGOS_OS_SANDBOX
 ```
