@@ -1,0 +1,15 @@
+name: Suggest a word or a feature
+description: A change to the language, its library or its tools
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to write?
+      description: A short program in the language as you wish it were.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Where does the word come from?
+      description: For a new word, its use in the services or in Church life.

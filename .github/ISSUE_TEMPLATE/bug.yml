@@ -1,0 +1,25 @@
+name: Something does not work
+description: An error, a wrong result or a crash
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: Program
+      description: The shortest program that shows the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version
+      description: Printed by `logos --version`.
+      placeholder: Logos 0.2.0
+  - type: dropdown
+    attributes:
+      label: Where
+      options: [Command line, Playground, VS Code]
